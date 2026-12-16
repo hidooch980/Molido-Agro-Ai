@@ -97,6 +97,14 @@ class AuthRepository(context: Context) {
                 throw IllegalStateException(detail.ifBlank { "درخواست به سرور ناموفق بود." })
             }
             return response
+        } catch (e: java.net.SocketTimeoutException) {
+            throw IllegalStateException("زمان پاسخ سرور به پایان رسید؛ اتصال اینترنت و وضعیت سرور را بررسی کنید.", e)
+        } catch (e: java.net.UnknownHostException) {
+            throw IllegalStateException("آدرس سرور پیدا نشد؛ آدرس و اتصال اینترنت را بررسی کنید.", e)
+        } catch (e: javax.net.ssl.SSLException) {
+            throw IllegalStateException("اتصال امن به سرور برقرار نشد؛ گواهی HTTPS را بررسی کنید.", e)
+        } catch (e: java.io.IOException) {
+            throw IllegalStateException("ارتباط با سرور برقرار نشد؛ اتصال اینترنت و وضعیت سرور را بررسی کنید.", e)
         } finally { connection.disconnect() }
     }
 }
