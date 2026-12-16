@@ -136,7 +136,7 @@ fun CrmPanel(
                                 leadNotes = ""
                                 leadValue = "0"
                             }
-                            reload += 1
+                            if (result.isSuccess) reload += 1 else busy = false
                         }
                     }
                 }
@@ -165,7 +165,7 @@ fun CrmPanel(
                                                 { "مرحله سرنخ به «${LeadStageLabels[stage] ?: stage}» تغییر کرد." },
                                                 { it.message ?: "تغییر مرحله ناموفق بود." },
                                             )
-                                            reload += 1
+                                            if (result.isSuccess) reload += 1 else busy = false
                                         }
                                     },
                                     label = { Text(LeadStageLabels[stage] ?: stage, style = MaterialTheme.typography.labelSmall) },
@@ -215,7 +215,7 @@ fun CrmPanel(
                                 { it.message ?: "ثبت فعالیت ناموفق بود." },
                             )
                             if (result.isSuccess) activitySubject = ""
-                            reload += 1
+                            if (result.isSuccess) reload += 1 else busy = false
                         }
                     }
                 }
