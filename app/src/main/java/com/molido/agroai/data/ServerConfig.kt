@@ -1,7 +1,7 @@
 package com.molido.agroai.data
 
 import android.content.Context
-import android.net.Uri
+import java.net.URI
 import com.molido.agroai.BuildConfig
 
 /**
@@ -27,9 +27,10 @@ object ServerConfig {
             trimmed.startsWith("https://") || trimmed.startsWith("http://") -> trimmed
             else -> "https://$trimmed"
         }
-        val uri = runCatching { Uri.parse(candidate) }.getOrNull() ?: return null
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
         val host = uri.host?.lowercase() ?: return null
-        if (!uri.path.isNullOrEmpty() || uri.query != null) return null
+        if (!uri.path.isNullOrEmpty() || uri.rawQuery != null || uri.rawFragment != null || uri.rawUserInfo != null) return null
+        if (uri.port != -1 && uri.port !in 1..65535) return null
         val loopback = host == "127.0.0.1" || host == "localhost"
         return when {
             candidate.startsWith("https://") && host.contains('.') -> candidate
