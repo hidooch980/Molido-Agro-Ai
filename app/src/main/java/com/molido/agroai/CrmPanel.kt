@@ -118,7 +118,7 @@ fun CrmPanel(
                 val value = leadValue.trim().toDoubleOrNull()
                 when {
                     title.length < 2 -> status = "عنوان سرنخ باید حداقل ۲ نویسه باشد."
-                    value == null || value < 0 -> status = "ارزش برآوردی باید عددی صفر یا بزرگ‌تر باشد."
+                    value == null || !value.isFinite() || value < 0 -> status = "ارزش برآوردی باید عددی صفر یا بزرگ‌تر باشد."
                     else -> {
                         busy = true
                         scope.launch {
@@ -284,15 +284,15 @@ fun CrmPanel(
                         val cycleId = harvestCycleId
                         val productId = harvestProductId
                         val quantity = harvestQuantity.trim().toDoubleOrNull()
-                        val price = harvestPrice.trim().toDoubleOrNull() ?: 0.0
+                        val price = harvestPrice.trim().toDoubleOrNull()
                         val unit = products.firstOrNull { it.id == productId }?.unit ?: "kg"
                         when {
                             greenhouseId == null -> status = "گلخانه را انتخاب کنید."
                             cycleId == null -> status = "دوره کشت را انتخاب کنید."
                             productId == null -> status = "محصول را انتخاب کنید."
                             harvestWarehouse.isBlank() -> status = "انبار مقصد را وارد کنید."
-                            quantity == null || quantity <= 0 -> status = "مقدار برداشت باید بزرگ‌تر از صفر باشد."
-                            price < 0 -> status = "قیمت واحد نمی‌تواند منفی باشد."
+                            quantity == null || !quantity.isFinite() || quantity <= 0 -> status = "مقدار برداشت باید بزرگ‌تر از صفر باشد."
+                            price == null || !price.isFinite() || price < 0 -> status = "قیمت واحد باید عدد معتبر صفر یا بزرگ‌تر باشد."
                             else -> {
                                 busy = true
                                 scope.launch {
