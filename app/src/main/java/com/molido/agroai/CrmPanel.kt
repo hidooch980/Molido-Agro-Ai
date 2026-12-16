@@ -80,6 +80,8 @@ fun CrmPanel(
     var harvestWarehouse by remember { mutableStateOf("WH-1") }
     var harvestQuantity by remember { mutableStateOf("") }
     var harvestPrice by remember { mutableStateOf("0") }
+    var pendingHarvestPayload by remember { mutableStateOf<List<String>?>(null) }
+    var pendingHarvestKey by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(reload) {
         busy = true
@@ -118,7 +120,7 @@ fun CrmPanel(
                 val value = leadValue.trim().toDoubleOrNull()
                 when {
                     title.length < 2 -> status = "عنوان سرنخ باید حداقل ۲ نویسه باشد."
-                    value == null || value < 0 -> status = "ارزش برآوردی باید عددی صفر یا بزرگ‌تر باشد."
+                    value == null || !value.isFinite() || value < 0 -> status = "ارزش برآوردی باید عددی صفر یا بزرگ‌تر باشد."
                     else -> {
                         busy = true
                         scope.launch {
@@ -134,7 +136,7 @@ fun CrmPanel(
                                 leadNotes = ""
                                 leadValue = "0"
                             }
-                            reload += 1
+                            if (result.isSuccess) reload += 1 else busy = false
                         }
                     }
                 }
@@ -163,7 +165,7 @@ fun CrmPanel(
                                                 { "مرحله سرنخ به «${LeadStageLabels[stage] ?: stage}» تغییر کرد." },
                                                 { it.message ?: "تغییر مرحله ناموفق بود." },
                                             )
-                                            reload += 1
+                                            if (result.isSuccess) reload += 1 else busy = false
                                         }
                                     },
                                     label = { Text(LeadStageLabels[stage] ?: stage, style = MaterialTheme.typography.labelSmall) },
@@ -213,7 +215,7 @@ fun CrmPanel(
                                 { it.message ?: "ثبت فعالیت ناموفق بود." },
                             )
                             if (result.isSuccess) activitySubject = ""
-                            reload += 1
+                            if (result.isSuccess) reload += 1 else busy = false
                         }
                     }
                 }
@@ -284,16 +286,23 @@ fun CrmPanel(
                         val cycleId = harvestCycleId
                         val productId = harvestProductId
                         val quantity = harvestQuantity.trim().toDoubleOrNull()
-                        val price = harvestPrice.trim().toDoubleOrNull() ?: 0.0
+                        val price = harvestPrice.trim().toDoubleOrNull()
                         val unit = products.firstOrNull { it.id == productId }?.unit ?: "kg"
                         when {
                             greenhouseId == null -> status = "گلخانه را انتخاب کنید."
                             cycleId == null -> status = "دوره کشت را انتخاب کنید."
                             productId == null -> status = "محصول را انتخاب کنید."
                             harvestWarehouse.isBlank() -> status = "انبار مقصد را وارد کنید."
-                            quantity == null || quantity <= 0 -> status = "مقدار برداشت باید بزرگ‌تر از صفر باشد."
-                            price < 0 -> status = "قیمت واحد نمی‌تواند منفی باشد."
+                            quantity == null || !quantity.isFinite() || quantity <= 0 -> status = "مقدار برداشت باید بزرگ‌تر از صفر باشد."
+                            price == null || !price.isFinite() || price < 0 -> status = "قیمت واحد باید عدد معتبر صفر یا بزرگ‌تر باشد."
                             else -> {
+                                val warehouse = harvestWarehouse.trim()
+                                val payload = listOf(greenhouseId, cycleId, productId, warehouse, quantity.toString(), price.toString(), unit)
+                                if (pendingHarvestPayload != payload || pendingHarvestKey == null) {
+                                    pendingHarvestPayload = payload
+                                    pendingHarvestKey = "harvest-" + UUID.randomUUID()
+                                }
+                                val requestKey = requireNotNull(pendingHarvestKey)
                                 busy = true
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
@@ -303,12 +312,11 @@ fun CrmPanel(
                                                 greenhouseId = greenhouseId,
                                                 cropCycleId = cycleId,
                                                 productId = productId,
-                                                warehouseId = harvestWarehouse,
+                                                warehouseId = warehouse,
                                                 quantity = quantity,
                                                 unitPrice = price,
                                                 unit = unit,
-                                                // A retry after a timeout must not book the harvest twice.
-                                                idempotencyKey = "harvest-" + UUID.randomUUID(),
+                                                idempotencyKey = requestKey,
                                             )
                                         }
                                     }
@@ -316,7 +324,11 @@ fun CrmPanel(
                                         { "برداشت ${formatMoney(it.quantity)} ${it.unit} ثبت و به موجودی انبار اضافه شد." },
                                         { it.message ?: "ثبت برداشت ناموفق بود." },
                                     )
-                                    if (result.isSuccess) harvestQuantity = ""
+                                    if (result.isSuccess) {
+                                        harvestQuantity = ""
+                                        pendingHarvestPayload = null
+                                        pendingHarvestKey = null
+                                    }
                                     busy = false
                                 }
                             }

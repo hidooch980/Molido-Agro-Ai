@@ -3,6 +3,7 @@ import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB = Path(tempfile.gettempdir()) / "molido-advanced-inventory-tests.sqlite3"
@@ -19,6 +20,10 @@ from fastapi.testclient import TestClient
 import app as app_module
 
 client = TestClient(app_module.app)
+
+
+def relative_date(days):
+    return (datetime.now(timezone.utc).date() + timedelta(days=days)).isoformat()
 
 
 def account(name):
@@ -47,7 +52,7 @@ def lot(headers, product_id, warehouse_id, key="lot-receipt-0001", code="LOT-202
     response = client.post("/v2/erp/inventory/lots", headers=headers, json={
         "idempotencyKey": key, "warehouseId": warehouse_id, "productId": product_id,
         "lotCode": code, "quantity": quantity, "unit": "kg",
-        "receivedDate": "2026-11-20", "expiryDate": "2026-12-20",
+        "receivedDate": relative_date(-10), "expiryDate": relative_date(20),
         "sourceType": "SUPPLIER", "sourceId": "supplier-1"
     })
     assert response.status_code == 200, response.text
@@ -263,13 +268,13 @@ def test_fefo_reserves_earliest_expiry_across_multiple_lots_and_is_idempotent():
         response = client.post("/v2/erp/inventory/lots", headers=h, json={
             "idempotencyKey": "fefo-receipt-" + code, "warehouseId": w, "productId": p,
             "lotCode": code, "quantity": quantity, "unit": "kg",
-            "receivedDate": "2026-11-20", "expiryDate": expiry, "sourceType": "SUPPLIER"
+            "receivedDate": relative_date(-10), "expiryDate": expiry, "sourceType": "SUPPLIER"
         })
         assert response.status_code == 200, response.text
         release(h, response.json()["lotId"])
         return response.json()["lotId"]
     later = receive("FEFO-LATE", "2027-02-01", "8")
-    earlier = receive("FEFO-EARLY", "2026-12-01", "5")
+    earlier = receive("FEFO-EARLY", relative_date(5), "5")
     body = {"idempotencyKey":"fefo-order-0001","productId":p,"warehouseId":w,
             "quantity":"10","referenceType":"SALES_ORDER","referenceId":"SO-FEFO-1"}
     reserved = client.post("/v2/erp/inventory/fefo/reservations", headers=h, json=body)
@@ -289,12 +294,12 @@ def test_fefo_reservation_replay_binds_payload_and_returns_all_lot_allocations()
         response = client.post("/v2/erp/inventory/lots",headers=h,json={
             "idempotencyKey":"fefo-res-key-"+code,"warehouseId":w,"productId":p,
             "lotCode":code,"quantity":quantity,"unit":"kg",
-            "receivedDate":"2026-11-20","expiryDate":expiry,"sourceType":"SUPPLIER"
+            "receivedDate":relative_date(-10),"expiryDate":expiry,"sourceType":"SUPPLIER"
         })
         assert response.status_code == 200, response.text
         release(h,response.json()["lotId"])
     receive("FEFO-RES-LATE","2027-02-01","8")
-    receive("FEFO-RES-EARLY","2026-12-01","5")
+    receive("FEFO-RES-EARLY",relative_date(5),"5")
     body = {"idempotencyKey":"fefo-reservation-key-01","productId":p,"warehouseId":w,
             "quantity":"10","referenceType":"SALES_ORDER","referenceId":"SO-FEFO-KEY"}
     first = client.post("/v2/erp/inventory/fefo/reservations",headers=h,json=body)
@@ -403,7 +408,7 @@ def test_supplier_return_rejects_greenhouse_sourced_lots():
     received = client.post("/v2/erp/inventory/lots",headers=h,json={
         "idempotencyKey":"greenhouse-source-lot-001","warehouseId":w,"productId":p,
         "lotCode":"GREENHOUSE-SOURCE-LOT","quantity":"10","unit":"kg",
-        "receivedDate":"2026-11-21","sourceType":"GREENHOUSE","sourceId":"harvest-source-001"
+        "receivedDate":relative_date(-9),"sourceType":"GREENHOUSE","sourceId":"harvest-source-001"
     })
     assert received.status_code == 200, received.text
     rejected = client.post("/v2/erp/inventory/returns",headers=h,json={
@@ -516,7 +521,7 @@ def test_purchase_order_receipt_creates_inspection_lots_and_links_supplier_order
     receipt = client.post(f"/v2/erp/inventory/orders/{order.json()['id']}/purchase-receipts",
                           headers=h,json={"idempotencyKey":"purchase-receipt-001","warehouseId":w,
                           "lines":[{"productId":p,"lotCode":"PO-LOT-001","quantity":"12",
-                                    "unit":"kg","receivedDate":"2026-11-21","expiryDate":"2027-01-01"}]})
+                                    "unit":"kg","receivedDate":relative_date(-9),"expiryDate":relative_date(30)}]})
     assert receipt.status_code == 200, receipt.text
     assert receipt.json()["receipts"][0]["qualityState"] == "PENDING_INSPECTION"
     wrong_supplier_return = client.post("/v2/erp/inventory/returns",headers=h,json={
@@ -551,7 +556,7 @@ def test_purchase_receipt_idempotency_rejects_changed_request():
     assert confirmed.status_code == 200, confirmed.text
     body = {"idempotencyKey":"purchase-receipt-idem-01","warehouseId":w,
             "lines":[{"productId":p,"lotCode":"PO-IDEM-001","quantity":"12",
-                      "unit":"kg","receivedDate":"2026-11-21","expiryDate":"2027-01-01"}]}
+                      "unit":"kg","receivedDate":relative_date(-9),"expiryDate":relative_date(30)}]}
     first = client.post(f"/v2/erp/inventory/orders/{order.json()['id']}/purchase-receipts",headers=h,json=body)
     assert first.status_code == 200, first.text
     duplicate = client.post(f"/v2/erp/inventory/orders/{order.json()['id']}/purchase-receipts",headers=h,json=body)
@@ -578,7 +583,7 @@ def test_purchase_receipt_idempotency_rejects_changed_request():
         f"/v2/erp/inventory/orders/{duplicate_lot_order.json()['id']}/purchase-receipts",headers=h,
         json={"idempotencyKey":"purchase-duplicate-lot-01","warehouseId":w,
               "lines":[{"productId":p,"lotCode":"PO-IDEM-001","quantity":"12",
-                        "unit":"kg","receivedDate":"2026-11-21","expiryDate":"2027-01-01"}]})
+                        "unit":"kg","receivedDate":relative_date(-9),"expiryDate":relative_date(30)}]})
     assert duplicate_lot_receipt.status_code == 409, duplicate_lot_receipt.text
     balances = client.get("/v2/erp/inventory/balances",headers=h).json()["items"]
     assert sum(Decimal(row["quantity"]) for row in balances) == Decimal("12")
@@ -607,7 +612,7 @@ def test_harvest_receipt_idempotency_rejects_changed_harvest_or_destination():
     assert first_harvest.status_code == 200 and second_harvest.status_code == 200
     w = warehouse(h,"HARVEST-IDEM")
     body = {"idempotencyKey":"harvest-receipt-idem-01","harvestId":first_harvest.json()["id"],
-            "warehouseId":w,"lotCode":"HARVEST-IDEM-001","expiryDate":"2026-12-15"}
+            "warehouseId":w,"lotCode":"HARVEST-IDEM-001","expiryDate":relative_date(15)}
     first = client.post("/v2/erp/inventory/harvest-receipts",headers=h,json=body)
     assert first.status_code == 200, first.text
     duplicate = client.post("/v2/erp/inventory/harvest-receipts",headers=h,json=body)
@@ -642,7 +647,7 @@ def test_harvest_lot_sales_shipment_and_crop_cost_reconcile_end_to_end():
     w = warehouse(h,"COGS-WH")
     lot_response = client.post("/v2/erp/inventory/harvest-receipts",headers=h,json={
         "idempotencyKey":"harvest-lot-cogs-001","harvestId":harvest.json()["id"],
-        "warehouseId":w,"lotCode":"HARVEST-COGS-001","expiryDate":"2026-12-10"
+        "warehouseId":w,"lotCode":"HARVEST-COGS-001","expiryDate":relative_date(10)
     })
     assert lot_response.status_code == 200, lot_response.text
     release(h,lot_response.json()["lotId"])
@@ -692,12 +697,12 @@ def test_fefo_allocator_uses_earliest_expiry_and_is_idempotent():
     early = client.post("/v2/erp/inventory/lots", headers=h, json={
         "idempotencyKey": "fefo-receipt-early-01", "warehouseId": w, "productId": p,
         "lotCode": "FEFO-EARLY", "quantity": "3", "unit": "kg",
-        "receivedDate": "2026-11-20", "expiryDate": "2026-12-10", "sourceType": "SUPPLIER"
+        "receivedDate": relative_date(-10), "expiryDate": relative_date(10), "sourceType": "SUPPLIER"
     })
     late = client.post("/v2/erp/inventory/lots", headers=h, json={
         "idempotencyKey": "fefo-receipt-late-001", "warehouseId": w, "productId": p,
         "lotCode": "FEFO-LATE", "quantity": "8", "unit": "kg",
-        "receivedDate": "2026-11-20", "expiryDate": "2026-12-20", "sourceType": "SUPPLIER"
+        "receivedDate": relative_date(-10), "expiryDate": relative_date(20), "sourceType": "SUPPLIER"
     })
     assert early.status_code == 200 and late.status_code == 200
     release(h, early.json()["lotId"])
@@ -899,7 +904,7 @@ def test_inventory_lot_rejects_invalid_calendar_dates():
     response = client.post("/v2/erp/inventory/lots", headers=h, json={
         "idempotencyKey":"invalid-lot-date-0001","warehouseId":w,"productId":p,
         "lotCode":"INVALID-DATE-LOT","quantity":"1","unit":"kg",
-        "receivedDate":"2026-02-30","expiryDate":"2026-12-20"
+        "receivedDate":"2026-02-30","expiryDate":relative_date(20)
     })
     assert response.status_code == 422
 
@@ -909,7 +914,7 @@ def test_lot_receipt_idempotency_rejects_changed_payload():
     w = warehouse(h, "LOT-REPLAY")
     body = {"idempotencyKey":"lot-receipt-replay-001","warehouseId":w,"productId":p,
             "lotCode":"LOT-REPLAY-001","quantity":"5","unit":"kg",
-            "receivedDate":"2026-11-20","expiryDate":"2026-12-20","sourceType":"SUPPLIER"}
+            "receivedDate":relative_date(-10),"expiryDate":relative_date(20),"sourceType":"SUPPLIER"}
     first = client.post("/v2/erp/inventory/lots", headers=h, json=body)
     assert first.status_code == 200, first.text
     same = client.post("/v2/erp/inventory/lots", headers=h, json=body)
