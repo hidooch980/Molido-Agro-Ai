@@ -162,7 +162,7 @@ private fun AgroApp() {
                 }, onUpdate = { item -> scope.launch { try { val payload = JSONObject().put("id", item.id).put("name", item.name).put("category", item.category).put("quantity", item.quantity).put("unit", item.unit).put("minimumQuantity", item.minimumQuantity).put("updatedAtEpochMillis", item.updatedAtEpochMillis).toString(); db.updateAndEnqueue(context, "inventory_item", item.id, payload) { db.inventoryDao().upsert(item) }; notice = "قلم انبار ویرایش شد." } catch (_: Exception) { notice = "ویرایش قلم انبار ناموفق بود." } } }, onDelete = { id -> scope.launch { db.deleteAndEnqueue(context, "inventory_item", id) { db.inventoryDao().deleteById(id) }; notice = "قلم انبار حذف شد." } })
                 Tab.BUSINESS -> {
                 TextButton(onClick = { tab = Tab.SETTINGS }) { Text("بازگشت به تنظیمات") }
-                CrmErpPage(currentUser, businessRecords, businessTombstones, onLegacySave = { type, title, description, amount ->
+                CrmErpPage(if (SessionStore(context).isLocalProfile()) null else currentUser, businessRecords, businessTombstones, onLegacySave = { type, title, description, amount ->
                     scope.launch { try {
                         val id = UUID.randomUUID().toString()
                         val now = System.currentTimeMillis()
