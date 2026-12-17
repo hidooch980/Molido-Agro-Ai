@@ -26,6 +26,20 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun mainWorkspacesAreReachableFromNavigation() {
+        val pages = listOf("گلخانه" to "ثبت گلخانه", "پایش" to "پایش دما و رطوبت گلخانه‌ها",
+            "کشت" to "ثبت دوره کشت", "عملیات" to "ثبت عملیات کشاورزی",
+            "انبار" to "افزودن نهاده به انبار", "مالی" to "ثبت درآمد و هزینه")
+        pages.forEach { (tab, heading) ->
+            composeRule.onNodeWithText(tab).performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 30_000) {
+                composeRule.onAllNodesWithText(heading).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onAllNodesWithText(heading)[0].performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun createAccountButtonShowsValidationInsteadOfAppearingUnresponsive() {
         composeRule.onNodeWithText("تنظیمات").performScrollTo().performClick()
         composeRule.onNodeWithText("ساخت حساب").performScrollTo().performClick()

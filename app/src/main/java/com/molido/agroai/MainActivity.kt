@@ -118,6 +118,10 @@ private fun AgroApp() {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
                 Text("مولیدو آگرو", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("مدیریت هوشمند کشاورزی و گلخانه", color = Muted)
+                if (tab != Tab.HOME) {
+                    Text("بخش ${tab.title}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                        color = Leaf, modifier = Modifier.padding(top = 8.dp))
+                }
                 Text(notice, color = Color(0xFF9BE0B1), style = MaterialTheme.typography.bodySmall)
             }
             if (tab == Tab.SETTINGS) {
