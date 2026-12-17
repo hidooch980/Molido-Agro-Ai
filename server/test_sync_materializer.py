@@ -159,6 +159,21 @@ def test_ticket_created_by_api_and_status_are_visible_to_account_devices(tmp_pat
     assert len(changes) == 1 and changes[0]["version"] == 2 and changes[0]["payload"]["status"] == "RESOLVED"
 
 
+def test_opportunity_created_by_api_is_visible_only_to_owner_devices(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    owner = account(client, "api_opportunity_owner")
+    other = account(client, "api_opportunity_other")
+    customer = client.post("/v1/crm/customers", headers=owner, json={"name": "Buyer"}).json()
+    response = client.post("/v1/crm/opportunities", headers=owner, json={
+        "customerId": customer["id"], "title": "Supply", "expectedValue": 42})
+    assert response.status_code == 200, response.text
+    changes = client.post("/v1/sync/pull", headers=owner, json={"cursor": 0}).json()["changes"]
+    change = next(x for x in changes if x["entityId"] == response.json()["id"])
+    assert change["entityType"] == "opportunity" and change["version"] == 1
+    assert change["payload"]["title"] == "Supply"
+    assert client.post("/v1/sync/pull", headers=other, json={"cursor": 0}).json()["changes"] == []
+
+
 def test_offline_opportunity_is_projected_updated_and_deleted(tmp_path, monkeypatch):
     client = make_client(tmp_path, monkeypatch)
     headers = account(client, "bridge_opportunity")

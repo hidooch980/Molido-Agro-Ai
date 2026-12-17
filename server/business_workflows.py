@@ -207,8 +207,11 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
     def create_opportunity(body: OpportunityInput, authorization: str | None = Header(default=None)):
         user=uid(authorization); now=int(time.time()*1000); ident=uuid.uuid4().hex
         with db() as c:
-            init(c); require_party(c,user,body.customerId)
+            init(c); c.execute("BEGIN IMMEDIATE"); require_party(c,user,body.customerId)
             c.execute("INSERT INTO crm_opportunities VALUES(?,?,?,?,?,?,?,?)",(user,ident,body.customerId,body.title,body.stage,body.expectedValue,encrypt_payload(body.model_dump()),now))
+            payload=encrypt_payload({**body.model_dump(),"id":ident})
+            c.execute("INSERT INTO records VALUES(?,?,?,?,?,?,0)",(user,"opportunity",ident,payload,1,now))
+            c.execute("INSERT INTO change_log(user_id,entity_type,entity_id,payload,version,updated_at,deleted) VALUES(?,?,?,?,?,?,0)",(user,"opportunity",ident,payload,1,now))
         return {"id":ident,"createdAtEpochMillis":now,**body.model_dump()}
 
     @app.get("/v1/crm/opportunities")
