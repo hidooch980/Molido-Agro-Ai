@@ -740,6 +740,7 @@ private fun GreenhousePage(items: List<GreenhouseEntity>, onSave: (String, Doubl
         Heading("ثبت گلخانه")
         Field("نام گلخانه", name) { name = it }
         Field("مساحت (مترمربع)", area) { area = it }
+        Text("مساحت گلخانه باید بین ۱٬۰۰۰ تا ۵٬۰۰۰ مترمربع باشد.", color = Muted, style = MaterialTheme.typography.bodySmall)
         Field("موقعیت یا توضیحات", location) { location = it }
         Button(onClick = { onSave(name, area.toDouble(), location); name = ""; area = ""; location = "" }, enabled = name.isNotBlank() && (area.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ذخیره گلخانه") }
         Heading("گلخانه‌های ثبت‌شده (${items.size})")
