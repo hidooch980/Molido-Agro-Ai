@@ -237,9 +237,19 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
     def set_ticket_status(ticket_id: str, status: str, authorization: str | None):
         user=uid(authorization); now=int(time.time()*1000)
         with db() as c:
-            init(c); cur=c.execute("UPDATE crm_tickets SET status=?,updated_at=? WHERE user_id=? AND ticket_id=?",(status,now,user,ticket_id))
+            init(c); c.execute("BEGIN IMMEDIATE")
+            cur=c.execute("UPDATE crm_tickets SET status=?,updated_at=? WHERE user_id=? AND ticket_id=?",(status,now,user,ticket_id))
             if cur.rowcount != 1: raise HTTPException(404,"Ticket not found")
             row=c.execute("SELECT payload FROM crm_tickets WHERE user_id=? AND ticket_id=?",(user,ticket_id)).fetchone()
+            # A ticket originating from sync has a versioned record shared with phones.
+            # Publish the status in the same transaction so other devices can pull it.
+            record=c.execute("SELECT payload,version,deleted FROM records WHERE user_id=? AND entity_type='support_ticket' AND entity_id=?",(user,ticket_id)).fetchone()
+            if record and not record["deleted"]:
+                payload=decrypt_payload(record["payload"])
+                payload["status"]=status
+                encrypted=encrypt_payload(payload); version=record["version"]+1
+                c.execute("UPDATE records SET payload=?,version=?,updated_at=? WHERE user_id=? AND entity_type='support_ticket' AND entity_id=?",(encrypted,version,now,user,ticket_id))
+                c.execute("INSERT INTO change_log(user_id,entity_type,entity_id,payload,version,updated_at,deleted) VALUES(?,?,?,?,?,?,0)",(user,"support_ticket",ticket_id,encrypted,version,now))
         return {**decrypt_payload(row["payload"]),"id":ticket_id,"status":status,"updatedAtEpochMillis":now}
 
     @app.get("/v1/crm/tickets")

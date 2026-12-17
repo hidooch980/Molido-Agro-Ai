@@ -8,9 +8,23 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 
 @RunWith(AndroidJUnit4::class)
 class SyncTombstoneTest {
+    @Test
+    fun receivedTicketDisplaysItsSubjectAndLatestStatus() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AgroDatabase::class.java).build()
+        try {
+            val projector = SyncProjector(db)
+            projector.applyPayload("support_ticket", "ticket-1", JSONObject().put("subject", "بررسی کیفیت").put("status", "OPEN"))
+            projector.applyPayload("support_ticket", "ticket-1", JSONObject().put("subject", "بررسی کیفیت").put("status", "RESOLVED"))
+            val item = db.businessRecordDao().observeAll().first().single()
+            assertEquals("بررسی کیفیت", item.title)
+            assertEquals("RESOLVED", item.status)
+        } finally { db.close() }
+    }
+
     @Test
     fun onlyLatestAppliedDeletionSuppressesSyncedRecord() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AgroDatabase::class.java).build()

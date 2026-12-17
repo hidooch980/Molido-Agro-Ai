@@ -543,7 +543,15 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                 metric("sync_push_conflict")
             else:
                 next_version=version+1
-                payload=encrypt_payload(op.payload)
+                effective_payload = op.payload
+                if op.entityType == "support_ticket" and op.operation != "DELETE":
+                    # The domain API owns ticket status; an offline edit must not
+                    # overwrite it with an older status in its cached payload.
+                    has_table = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_tickets'").fetchone()
+                    ticket = c.execute("SELECT status FROM crm_tickets WHERE user_id=? AND ticket_id=?",(uid,op.entityId)).fetchone() if has_table else None
+                    if ticket:
+                        effective_payload = {**op.payload, "status": ticket["status"]}
+                payload=encrypt_payload(effective_payload)
                 updated_at = int(time.time() * 1000)
                 deleted = 1 if op.operation == "DELETE" else 0
                 c.execute("INSERT INTO records VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,entity_type,entity_id) DO UPDATE SET payload=excluded.payload,version=excluded.version,updated_at=excluded.updated_at,deleted=excluded.deleted",(uid,op.entityType,op.entityId,payload,next_version,updated_at,deleted))
@@ -551,7 +559,7 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                 result={"idempotencyKey":op.idempotencyKey,"status":"applied","serverVersion":next_version}
                 metric("sync_push_applied")
                 try:
-                    bridge_status = materialize_record(c, uid, op.entityType, op.entityId, payload, op.payload, updated_at, bool(deleted))
+                    bridge_status = materialize_record(c, uid, op.entityType, op.entityId, payload, effective_payload, updated_at, bool(deleted))
                     if bridge_status != "ignored":
                         result["projectionStatus"] = bridge_status
                     if bridge_status.startswith("skipped"):

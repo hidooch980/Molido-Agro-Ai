@@ -242,6 +242,14 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                                     ?: when (record.recordType) { "harvest_batch" -> "برداشت"; "support_ticket" -> "درخواست پشتیبانی"; else -> record.recordType }, fontWeight = FontWeight.SemiBold)
                                 Text(record.title)
                                 Text("شناسه: " + record.id, style = MaterialTheme.typography.labelSmall)
+                                if (record.recordType == "support_ticket") {
+                                    val label = when (record.status) {
+                                        "OPEN" -> "باز"; "IN_PROGRESS" -> "در حال بررسی"
+                                        "WAITING_CUSTOMER" -> "در انتظار مشتری"; "RESOLVED" -> "حل‌شده"
+                                        "CLOSED" -> "بسته"; else -> record.status
+                                    }
+                                    Text("وضعیت درخواست: $label", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }

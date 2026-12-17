@@ -114,11 +114,19 @@ def test_offline_ticket_reaches_crm_and_preserves_domain_status(tmp_path, monkey
     assert len(tickets) == 1 and tickets[0]["id"] == "ticket-1" and tickets[0]["status"] == "OPEN"
     response = client.patch("/v1/crm/tickets/ticket-1", params={"status": "RESOLVED"}, headers=headers)
     assert response.json()["status"] == "RESOLVED"
+    remote = client.post("/v1/sync/pull", headers=headers, json={"cursor": 0}).json()["changes"]
+    ticket_changes = [change for change in remote if change["entityId"] == "ticket-1"]
+    assert ticket_changes[-1]["version"] == 2 and ticket_changes[-1]["payload"]["status"] == "RESOLVED"
+    stale = push(client, headers, "ticket-stale-1", "support_ticket", "ticket-1",
+                 {**payload, "subject": "Stale issue"}, operation="UPDATE", base_version=1)
+    assert stale["status"] == "conflict"
     push(client, headers, "ticket-update-1", "support_ticket", "ticket-1",
-         {**payload, "subject": "Updated issue"}, operation="UPDATE", base_version=1)
+         {**payload, "subject": "Updated issue"}, operation="UPDATE", base_version=2)
     ticket = client.get("/v1/crm/tickets", headers=headers).json()["items"][0]
     assert ticket["subject"] == "Updated issue" and ticket["status"] == "RESOLVED"
-    push(client, headers, "ticket-delete-1", "support_ticket", "ticket-1", {}, operation="DELETE", base_version=2)
+    changes = client.post("/v1/sync/pull", headers=headers, json={"cursor": 0}).json()["changes"]
+    assert [change for change in changes if change["entityId"] == "ticket-1"][-1]["payload"]["status"] == "RESOLVED"
+    push(client, headers, "ticket-delete-1", "support_ticket", "ticket-1", {}, operation="DELETE", base_version=3)
     assert client.get("/v1/crm/tickets", headers=headers).json()["items"] == []
 
 
