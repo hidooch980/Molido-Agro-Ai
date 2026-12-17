@@ -7,11 +7,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.molido.agroai.data.ServerHttp
+import com.molido.agroai.data.ServerConfig
+import com.molido.agroai.data.SessionStore
+import com.molido.agroai.data.OrderRetryKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.util.UUID
 
 private data class OrderRow(val id: String, val kind: String, val status: String, val total: Double)
 
@@ -22,7 +24,6 @@ fun OrderPanel(context: Context) {
     var message by remember { mutableStateOf("برای دریافت سفارش‌ها به سرور متصل شوید.") }
     var busy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Pair<OrderRow, String>?>(null) }
-    val retryKeys = remember { mutableMapOf<String, String>() }
     fun refresh() {
         scope.launch {
             busy = true
@@ -67,12 +68,15 @@ fun OrderPanel(context: Context) {
                 selected = null
                 scope.launch {
                     busy = true
-                    val key = retryKeys.getOrPut("${order.id}:$action") { UUID.randomUUID().toString() }
                     val result = withContext(Dispatchers.IO) { runCatching {
+                        val server = ServerConfig.baseUrl(context)
+                        val account = SessionStore(context).userId() ?: error("حساب فعال نیست.")
+                        val key = OrderRetryKeys.getOrCreate(context, server, account, order.id, action)
                         ServerHttp.request(context, "POST", "/v1/erp/orders/${order.id}/transition",
                             JSONObject().put("action", action).put("idempotencyKey", key).toString())
+                        OrderRetryKeys.clear(context, server, account, order.id, action)
                     } }
-                    result.onSuccess { retryKeys.remove("${order.id}:$action"); message = "عملیات ثبت شد."; refresh() }
+                    result.onSuccess { message = "عملیات ثبت شد."; refresh() }
                         .onFailure { message = it.message ?: "عملیات ناموفق بود؛ برای تلاش دوباره از همین صفحه استفاده کنید." }
                     busy = false
                 }
