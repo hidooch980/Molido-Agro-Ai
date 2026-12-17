@@ -521,7 +521,7 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                 else:
                     previous = json.loads(old["result"])
                     if (previous.get("status") == "applied" and
-                        previous.get("projectionStatus") in {"failed", "skipped_missing_customer", "skipped_duplicate_sku"}):
+                        previous.get("projectionStatus") in {"failed", "skipped_missing_customer", "skipped_duplicate_sku", "skipped_missing_party", "skipped_missing_product"}):
                         current_record = c.execute("SELECT payload,version,updated_at,deleted FROM records WHERE user_id=? AND entity_type=? AND entity_id=?", (uid,op.entityType,op.entityId)).fetchone()
                         # Never project an old replay over a newer version or tombstone.
                         if current_record and current_record["version"] == previous.get("serverVersion"):

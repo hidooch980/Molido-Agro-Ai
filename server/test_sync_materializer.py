@@ -189,6 +189,38 @@ def test_offline_opportunity_is_projected_updated_and_deleted(tmp_path, monkeypa
     assert client.get("/v1/crm/opportunities", headers=headers).json()["items"] == []
 
 
+def test_offline_order_is_only_a_draft_and_cannot_overwrite_transition(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    headers = account(client, "bridge_order")
+    push(client, headers, "order-customer", "customer", "buyer", {"name": "Buyer"})
+    push(client, headers, "order-product", "product", "product", {"name": "Crop", "sku": "CROP", "unit": "kg"})
+    body = {"partyId": "buyer", "status": "DRAFT", "lines": [{"productId": "product", "quantity": 2, "unitPrice": 7}]}
+    created = push(client, headers, "order-create", "sales_order", "order-one", body)
+    assert created["projectionStatus"] == "applied"
+    order = client.get("/v1/erp/orders", headers=headers).json()["items"][0]
+    assert order["status"] == "DRAFT" and order["total"] == 14
+    assert client.get("/v1/erp/inventory/balances", headers=headers).json()["items"] == []
+    assert client.post("/v1/erp/orders/order-one/transition", headers=headers, json={"action": "CANCEL", "idempotencyKey": "cancel-order-01"}).status_code == 200
+    update = push(client, headers, "order-update", "sales_order", "order-one", body, operation="UPDATE", base_version=1)
+    assert update["projectionStatus"] == "skipped_order_requires_domain_workflow"
+    assert client.get("/v1/erp/orders", headers=headers).json()["items"][0]["status"] == "CANCELLED"
+
+
+def test_purchase_order_waits_for_product_and_retries_without_duplicate(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    headers = account(client, "bridge_purchase")
+    push(client, headers, "purchase-supplier", "supplier", "supplier", {"name": "Supplier"})
+    body = {"partyId": "supplier", "lines": [{"productId": "seed", "quantity": 4, "unitPrice": 3}]}
+    first = push(client, headers, "purchase-create", "purchase_order", "purchase-one", body)
+    assert first["projectionStatus"] == "skipped_missing_product"
+    assert client.get("/v1/erp/orders", headers=headers).json()["items"] == []
+    push(client, headers, "purchase-product", "product", "seed", {"name": "Seed", "sku": "SEED", "unit": "kg"})
+    replay = push(client, headers, "purchase-create", "purchase_order", "purchase-one", body)
+    assert replay["projectionStatus"] == "applied"
+    orders = client.get("/v1/erp/orders", headers=headers).json()["items"]
+    assert len(orders) == 1 and orders[0]["type"] == "PURCHASE" and orders[0]["total"] == 12
+
+
 def test_retry_projects_after_customer_arrives_without_creating_a_second_change(tmp_path, monkeypatch):
     client = make_client(tmp_path, monkeypatch)
     headers = account(client, "bridge_retry")
