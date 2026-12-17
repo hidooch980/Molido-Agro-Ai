@@ -35,7 +35,7 @@ private val businessKinds = listOf(
 )
 
 @Composable
-fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.BusinessRecordEntity>, tombstones: List<com.molido.agroai.data.SyncInboxEntity>, onLegacySave: (String, String, String, Double) -> Unit, onNotice: (String) -> Unit) {
+fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.BusinessRecordEntity>, tombstones: List<com.molido.agroai.data.SyncInboxEntity>, localProfileId: String? = null, onLegacySave: (String, String, String, Double) -> Unit, onNotice: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf("CUSTOMER") }
@@ -53,11 +53,15 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
     var price by remember { mutableStateOf("0") }
     var showLegacyRecords by remember { mutableStateOf(false) }
 
-    LaunchedEffect(accountId) {
+    LaunchedEffect(accountId, localProfileId) {
         records = emptyList()
         val dao = BusinessLocalStore.get(context).businessDao()
         val localRecords = dao.observe(LOCAL_BUSINESS_ACCOUNT_ID)
-        if (accountId.isNullOrBlank()) {
+        if (accountId.isNullOrBlank() && !localProfileId.isNullOrBlank() && localProfileId != LOCAL_BUSINESS_ACCOUNT_ID) {
+            combine(dao.observe(localProfileId), localRecords) { olderRecords, deviceRecords ->
+                (olderRecords + deviceRecords).sortedByDescending { it.createdAtEpochMillis }
+            }.collect { records = it }
+        } else if (accountId.isNullOrBlank()) {
             localRecords.collect { records = it }
         } else {
             combine(dao.observe(accountId), localRecords) { accountRecords, deviceRecords ->
@@ -216,7 +220,7 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                         Text(businessKinds.firstOrNull { it.first == record.entityType.uppercase() }?.second ?: when (record.entityType) { "harvest_batch" -> "برداشت"; "support_ticket" -> "درخواست پشتیبانی"; else -> record.entityType }, fontWeight = FontWeight.SemiBold)
                         Text(data?.optString("name").takeUnless { it.isNullOrBlank() } ?: data?.optString("title").takeUnless { it.isNullOrBlank() } ?: data?.optString("subject").takeUnless { it.isNullOrBlank() } ?: record.entityId)
                         Text("شناسه: " + record.entityId, style = MaterialTheme.typography.labelSmall)
-                        Text("وضعیت همگام‌سازی: " + when (record.syncState) { "SYNCED" -> "ارسال‌شده"; "CONFLICT" -> "نیازمند بررسی تعارض"; "LOCAL_ONLY" -> "فقط روی این دستگاه"; else -> "در صف ارسال" }, style = MaterialTheme.typography.labelSmall)
+                        Text("وضعیت همگام‌سازی: " + if (record.accountId == localProfileId) "فقط روی این دستگاه" else when (record.syncState) { "SYNCED" -> "ارسال‌شده"; "CONFLICT" -> "نیازمند بررسی تعارض"; "LOCAL_ONLY" -> "فقط روی این دستگاه"; else -> "در صف ارسال" }, style = MaterialTheme.typography.labelSmall)
                         if (record.syncState == "CONFLICT" && record.accountId == accountId) {
                             TextButton(onClick = {
                                 scope.launch {
