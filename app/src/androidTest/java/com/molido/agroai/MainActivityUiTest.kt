@@ -73,6 +73,17 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("ذخیره محلی و افزودن به صف همگام‌سازی")
             .performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun orderPanelRequiresAccountWhenFetching() {
+        openBusinessFromSettings()
+        composeRule.onNodeWithText("گردش سفارش‌های سرور").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("دریافت سفارش‌ها").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("برای این کار باید وارد حساب شوید", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("سرور همگام‌سازی تنظیم نشده است", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
     private fun openBusinessFromSettings() {
         composeRule.onNodeWithText("تنظیمات").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
