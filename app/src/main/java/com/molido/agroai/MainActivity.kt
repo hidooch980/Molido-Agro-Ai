@@ -175,6 +175,7 @@ private fun AgroApp() {
                     } catch (_: Exception) { notice = "ذخیره رکورد ناموفق بود؛ اطلاعات را بررسی کنید." } }
                 }, onNotice = { notice = it })
                 CrmPanel(context, greenhouses, cycles)
+                OrderPanel(context)
                 }
                 Tab.MONEY -> {
                 FinancePage(finance, balance, onSave = { type, cat, amount, desc ->
