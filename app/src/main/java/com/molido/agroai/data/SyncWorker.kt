@@ -34,6 +34,9 @@ object SyncScheduler {
     }
 }
 
+internal fun syncCursorKey(base: String, accountId: String): String =
+    "remote_cursor:$base:$accountId"
+
 class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val base = ServerConfig.baseUrl(applicationContext)
@@ -152,7 +155,9 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val prefs = applicationContext.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE)
         // A cursor from a different account must never skip this account's history.
         val accountId = SessionStore(applicationContext).userId() ?: return
-        val cursorKey = "remote_cursor:$accountId"
+        // The same account identifier may exist on more than one server.
+        // A cursor obtained from one server must not skip history on another.
+        val cursorKey = syncCursorKey(base, accountId)
         val startCursor = prefs.getLong(cursorKey, 0L)
         var newestCursor = startCursor
         val inbox = db.syncInboxDao()
