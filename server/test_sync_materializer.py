@@ -103,6 +103,77 @@ def test_the_bridge_is_account_isolated(tmp_path, monkeypatch):
     assert client.get("/v1/crm/customers", headers=other).json()["items"] == []
 
 
+def test_offline_ticket_reaches_crm_and_preserves_domain_status(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    headers = account(client, "bridge_tickets")
+    push(client, headers, "ticket-customer-1", "customer", "ticket-customer", {"name": "Buyer"})
+    payload = {"customerId": "ticket-customer", "subject": "Quality issue",
+               "description": "Please check", "priority": "NORMAL", "status": "OPEN"}
+    push(client, headers, "ticket-create-1", "support_ticket", "ticket-1", payload)
+    tickets = client.get("/v1/crm/tickets", headers=headers).json()["items"]
+    assert len(tickets) == 1 and tickets[0]["id"] == "ticket-1" and tickets[0]["status"] == "OPEN"
+    response = client.patch("/v1/crm/tickets/ticket-1", params={"status": "RESOLVED"}, headers=headers)
+    assert response.json()["status"] == "RESOLVED"
+    push(client, headers, "ticket-update-1", "support_ticket", "ticket-1",
+         {**payload, "subject": "Updated issue"}, operation="UPDATE", base_version=1)
+    ticket = client.get("/v1/crm/tickets", headers=headers).json()["items"][0]
+    assert ticket["subject"] == "Updated issue" and ticket["status"] == "RESOLVED"
+    push(client, headers, "ticket-delete-1", "support_ticket", "ticket-1", {}, operation="DELETE", base_version=2)
+    assert client.get("/v1/crm/tickets", headers=headers).json()["items"] == []
+
+
+def test_offline_ticket_cannot_reference_another_accounts_customer(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    owner = account(client, "ticket_customer_owner")
+    other = account(client, "ticket_other_account")
+    push(client, owner, "owner-customer-1", "customer", "foreign-customer", {"name": "Owner"})
+    result = push(client, other, "foreign-ticket-1", "support_ticket", "foreign-ticket", {
+        "customerId": "foreign-customer", "subject": "Subject", "description": "Details"})
+    assert result["projectionStatus"] == "skipped_missing_customer"
+    assert client.get("/v1/crm/tickets", headers=other).json()["items"] == []
+
+
+def test_offline_opportunity_is_projected_updated_and_deleted(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    headers = account(client, "bridge_opportunity")
+    push(client, headers, "opportunity-customer", "customer", "buyer-1", {"name": "Buyer"})
+    payload = {"customerId": "buyer-1", "title": "Supply crop", "stage": "LEAD", "expectedValue": 50}
+    result = push(client, headers, "opportunity-create", "opportunity", "opp-1", payload)
+    assert result["projectionStatus"] == "applied"
+    assert client.get("/v1/crm/opportunities", headers=headers).json()["items"][0]["title"] == "Supply crop"
+    push(client, headers, "opportunity-update", "opportunity", "opp-1",
+         {**payload, "stage": "QUALIFIED"}, operation="UPDATE", base_version=1)
+    assert client.get("/v1/crm/opportunities", headers=headers).json()["items"][0]["stage"] == "QUALIFIED"
+    push(client, headers, "opportunity-delete", "opportunity", "opp-1", {}, operation="DELETE", base_version=2)
+    assert client.get("/v1/crm/opportunities", headers=headers).json()["items"] == []
+
+
+def test_retry_projects_after_customer_arrives_without_creating_a_second_change(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    headers = account(client, "bridge_retry")
+    payload = {"customerId": "late-customer", "subject": "Question", "description": "Need help"}
+    first = push(client, headers, "retry-ticket", "support_ticket", "ticket-retry", payload)
+    assert first["projectionStatus"] == "skipped_missing_customer"
+    push(client, headers, "retry-customer", "customer", "late-customer", {"name": "Buyer"})
+    replay = push(client, headers, "retry-ticket", "support_ticket", "ticket-retry", payload)
+    assert replay["projectionStatus"] == "applied" and replay["serverVersion"] == 1
+    assert len(client.get("/v1/crm/tickets", headers=headers).json()["items"]) == 1
+    changes = client.post("/v1/sync/pull", headers=headers, json={"cursor": 0}).json()["changes"]
+    assert len([x for x in changes if x["entityId"] == "ticket-retry"]) == 1
+
+
+def test_retry_of_old_failed_projection_does_not_resurrect_deleted_record(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    headers = account(client, "bridge_retry_deleted")
+    payload = {"customerId": "buyer", "subject": "Question", "description": "Need help"}
+    first = push(client, headers, "old-ticket", "support_ticket", "old-ticket", payload)
+    assert first["projectionStatus"] == "skipped_missing_customer"
+    push(client, headers, "delete-old-ticket", "support_ticket", "old-ticket", {}, operation="DELETE", base_version=1)
+    push(client, headers, "new-buyer", "customer", "buyer", {"name": "Buyer"})
+    push(client, headers, "old-ticket", "support_ticket", "old-ticket", payload)
+    assert client.get("/v1/crm/tickets", headers=headers).json()["items"] == []
+
+
 def test_a_duplicate_sku_never_breaks_the_sync_push(tmp_path, monkeypatch):
     client = make_client(tmp_path, monkeypatch)
     headers = account(client, "bridge_duplicates")

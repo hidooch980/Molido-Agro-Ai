@@ -240,14 +240,14 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
             init(c); cur=c.execute("UPDATE crm_tickets SET status=?,updated_at=? WHERE user_id=? AND ticket_id=?",(status,now,user,ticket_id))
             if cur.rowcount != 1: raise HTTPException(404,"Ticket not found")
             row=c.execute("SELECT payload FROM crm_tickets WHERE user_id=? AND ticket_id=?",(user,ticket_id)).fetchone()
-        return {"id":ticket_id,"status":status,"updatedAtEpochMillis":now,**decrypt_payload(row["payload"])}
+        return {**decrypt_payload(row["payload"]),"id":ticket_id,"status":status,"updatedAtEpochMillis":now}
 
     @app.get("/v1/crm/tickets")
     def list_tickets(authorization: str | None = Header(default=None)):
         user=uid(authorization)
         with db() as c:
             init(c); rows=c.execute("SELECT ticket_id,payload,status,priority,updated_at FROM crm_tickets WHERE user_id=? ORDER BY updated_at DESC LIMIT 500",(user,)).fetchall()
-        return {"items":[{"id":r["ticket_id"],"status":r["status"],"priority":r["priority"],"updatedAtEpochMillis":r["updated_at"],**decrypt_payload(r["payload"])} for r in rows]}
+        return {"items":[{**decrypt_payload(r["payload"]),"id":r["ticket_id"],"status":r["status"],"priority":r["priority"],"updatedAtEpochMillis":r["updated_at"]} for r in rows]}
 
     @app.post("/v1/erp/orders/{order_id}/transition")
     def transition_order(order_id: str, body: OrderTransitionInput, authorization: str | None = Header(default=None)):
@@ -407,6 +407,9 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
             for entity_type,entity_id in (("greenhouse",body.greenhouseId),("crop_cycle",body.cropCycleId)):
                 if not c.execute("SELECT 1 FROM records WHERE user_id=? AND entity_type=? AND entity_id=? AND deleted=0",(user,entity_type,entity_id)).fetchone():
                     raise HTTPException(404,f"{entity_type} not found in this account")
+            cycle=c.execute("SELECT payload FROM records WHERE user_id=? AND entity_type='crop_cycle' AND entity_id=? AND deleted=0",(user,body.cropCycleId)).fetchone()
+            if decrypt_payload(cycle["payload"]).get("greenhouseId") != body.greenhouseId:
+                raise HTTPException(409,"Crop cycle does not belong to the supplied greenhouse")
             if not c.execute("SELECT 1 FROM business_products WHERE user_id=? AND product_id=?",(user,body.productId)).fetchone():
                 raise HTTPException(404,"Product not found in this account")
             payload=body.model_dump()

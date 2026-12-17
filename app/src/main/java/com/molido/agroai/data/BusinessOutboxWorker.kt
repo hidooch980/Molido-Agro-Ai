@@ -53,12 +53,20 @@ class BusinessOutboxWorker(context: Context, params: WorkerParameters) : Corouti
                 val result = JSONObject(post(base + "/v1/sync/push", token, body.toString()))
                     .getJSONArray("results").getJSONObject(0)
                 when (result.optString("status")) {
-                    "applied" -> dao.setState(record.id, "SYNCED")
+                    "applied" -> {
+                        val projection = result.optString("projectionStatus")
+                        // The generic sync record can be durable while its CRM/ERP
+                        // projection fails, so do not present that as fully synced.
+                        dao.setState(record.id, if (projection == "failed" || projection.startsWith("skipped")) "CONFLICT" else "SYNCED")
+                    }
                     "conflict" -> dao.setState(record.id, "CONFLICT")
                     else -> return Result.retry()
                 }
             }
-            Result.success()
+            // A run reads at most 50 rows. Ask WorkManager for another run when
+            // more remain, otherwise rows beyond the first page can stay queued
+            // forever if no new record is created to schedule another worker.
+            if (dao.pending(accountId, 1).isNotEmpty()) Result.retry() else Result.success()
         } catch (_: SecurityException) {
             SessionStore(applicationContext).clear()
             Result.failure()

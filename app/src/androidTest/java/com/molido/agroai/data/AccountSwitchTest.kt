@@ -26,6 +26,7 @@ class AccountSwitchTest {
         context.deleteDatabase(AGRO_DB)
         context.deleteDatabase(BUSINESS_DB)
         SessionStore(context).clear()
+        context.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE).edit().clear().commit()
         db = Room.databaseBuilder(context, AgroDatabase::class.java, AGRO_DB)
             .openHelperFactory(DatabaseEncryption.factory(context))
             .addMigrations(
@@ -45,6 +46,7 @@ class AccountSwitchTest {
         context.deleteDatabase(AGRO_DB)
         context.deleteDatabase(BUSINESS_DB)
         SessionStore(context).clear()
+        context.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test
@@ -83,6 +85,8 @@ class AccountSwitchTest {
     fun switchingWipesEveryRowAndUnbindsTheDevice() = runBlocking {
         db.bindToAccount(ACCOUNT_A)
         SessionStore(context).saveLocalProfile(ACCOUNT_A)
+        context.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE)
+            .edit().putLong("remote_cursor:$ACCOUNT_A", 1234L).commit()
         db.greenhouseDao().insert(GreenhouseEntity("g-1", "گلخانه یک", 100.0, "تهران"))
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { db.bindToAccount(ACCOUNT_B) }
@@ -93,6 +97,8 @@ class AccountSwitchTest {
         assertNull(db.appMetadataDao().value(AccountSwitch.BOUND_ACCOUNT_KEY))
         assertNull(SessionStore(context).userId())
         assertFalse(SessionStore(context).isLocalProfile())
+        assertEquals(0L, context.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE)
+            .getLong("remote_cursor:$ACCOUNT_A", 0L))
         assertEquals(0, count("greenhouses"))
         assertEquals(0, count("sync_operations"))
         // The device is free again, so another account can bind without an exception.

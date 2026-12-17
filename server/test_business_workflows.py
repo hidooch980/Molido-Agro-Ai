@@ -152,6 +152,30 @@ def test_harvest_is_linked_to_account_greenhouse_crop_and_inventory():
     balances = client.get("/v1/erp/inventory/balances", headers=h).json()["items"]
     assert balances[0]["quantity"] == 22
 
+def test_harvest_rejects_cycle_from_another_greenhouse_without_stock_changes():
+    h = account("workflowHarvestMismatch")
+    p = product(h)
+    operations = [
+        {"idempotencyKey": "mismatch-gh-one", "entityType": "greenhouse", "entityId": "gh-one",
+         "operation": "CREATE", "payload": {"name": "One"}, "baseVersion": 0},
+        {"idempotencyKey": "mismatch-gh-two", "entityType": "greenhouse", "entityId": "gh-two",
+         "operation": "CREATE", "payload": {"name": "Two"}, "baseVersion": 0},
+        {"idempotencyKey": "mismatch-cycle-one", "entityType": "crop_cycle", "entityId": "cycle-one",
+         "operation": "CREATE", "payload": {"greenhouseId": "gh-one", "cropCode": "CUCUMBER"}, "baseVersion": 0},
+    ]
+    assert client.post("/v1/sync/push", headers=h, json={"operations": operations}).status_code == 200
+    body = {"idempotencyKey": "harvest-mismatch-key-01", "greenhouseId": "gh-two",
+            "cropCycleId": "cycle-one", "productId": p["id"], "warehouseId": "main",
+            "quantity": 22, "unitPrice": 80}
+    rejected = client.post("/v1/erp/greenhouse/harvests", headers=h, json=body)
+    assert rejected.status_code == 409
+    assert client.get("/v1/erp/inventory/balances", headers=h).json()["items"] == []
+    assert client.get("/v1/erp/harvest", headers=h).json()["items"] == []
+    accepted = client.post("/v1/erp/harvest", headers=h, json={**body, "greenhouseId": "gh-one"})
+    assert accepted.status_code == 200, accepted.text
+    assert client.get("/v1/erp/inventory/balances", headers=h).json()["items"][0]["quantity"] == 22
+
+
 def test_order_transition_idempotency_key_is_bound_to_order_and_action():
     h = account("workflowTransitionKey")
     s = supplier(h)

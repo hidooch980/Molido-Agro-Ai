@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -27,12 +28,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 
-private val Forest = Color(0xFF123C2B)
-private val Leaf = Color(0xFF45A36D)
-private val Panel = Color(0xFF1B2C23)
-private val Muted = Color(0xFFB8C8BE)
+private val Forest = Color(0xFF0D1D18)
+private val Leaf = Color(0xFF65C98B)
+private val Panel = Color(0xFF192F26)
+private val Muted = Color(0xFFB8CEC0)
 
-private enum class Tab(val title: String) { HOME("خانه"), GREENHOUSE("گلخانه"), SENSORS("پایش"), CROP("کشت"), LOG("عملیات"), STOCK("انبار"), MONEY("مالی"), BUSINESS("CRM/ERP") }
+private enum class Tab(val title: String) { HOME("خانه"), GREENHOUSE("گلخانه"), SENSORS("پایش"), CROP("کشت"), LOG("عملیات"), STOCK("انبار"), MONEY("مالی"), SETTINGS("تنظیمات"), BUSINESS("CRM/ERP") }
 
 /**
  * Bumped every time the activity resumes so the session chip re-reads the stored account: a
@@ -91,6 +92,7 @@ private fun AgroApp() {
     val finance by db.financeDao().observeAll().collectAsState(initial = emptyList())
     val balance by db.financeDao().observeBalance().collectAsState(initial = 0.0)
     val businessRecords by db.businessRecordDao().observeAll().collectAsState(initial = emptyList())
+    val businessTombstones by db.syncInboxDao().observeAppliedTombstones().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf(Tab.HOME) }
     // Reading the access token touches the Keystore, which must never happen during composition.
     var accessToken by remember { mutableStateOf<String?>(null) }
@@ -103,10 +105,13 @@ private fun AgroApp() {
     var accountRole by remember { mutableStateOf<AccountRole?>(null) }
 
     Scaffold(containerColor = Forest, bottomBar = {
-        NavigationBar(containerColor = Panel) {
-            Tab.values().forEach { t ->
-                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Text(tabIcon(t)) }, label = { Text(t.title) })
+        Surface(color = Panel, tonalElevation = 4.dp) {
+          Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tab.values().filter { it != Tab.BUSINESS }.forEach { t ->
+                FilterChip(selected = tab == t || (tab == Tab.BUSINESS && t == Tab.SETTINGS), onClick = { tab = t },
+                    label = { Text(t.title) }, leadingIcon = { Text(tabIcon(t)) })
             }
+          }
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
@@ -133,6 +138,11 @@ private fun AgroApp() {
                 BackupPanel(context, db)
                 GitHubBackupPanel(db)
                 when (tab) {
+                Tab.SETTINGS -> Page {
+                    Heading("تنظیمات برنامه")
+                    Text("مدیریت کسب‌وکار", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = { tab = Tab.BUSINESS }, modifier = Modifier.fillMaxWidth()) { Text("ورود به CRM/ERP") }
+                }
                 Tab.HOME -> {
                     HomePage(greenhouses.size, cycles.count { it.status == "ACTIVE" }, activities.size, stock.size, balance, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                     DiagnosisPanel(context, greenhouses)
@@ -151,7 +161,8 @@ private fun AgroApp() {
                     scope.launch { try { val id = UUID.randomUUID().toString(); val item = InventoryItemEntity(id, n.trim(), cat, q, u, min); val payload = JSONObject().put("id", id).put("name", item.name).put("category", cat).put("quantity", q).put("unit", u).put("minimumQuantity", min).put("updatedAtEpochMillis", item.updatedAtEpochMillis).toString(); db.insertAndEnqueue(context, "inventory_item", id, payload) { db.inventoryDao().insert(item) }; notice = "قلم انبار ثبت شد؛ تغییر در صف همگام‌سازی محلی قرار گرفت." } catch (_: Exception) { notice = "نام قلم انبار باید یکتا باشد." } }
                 }, onUpdate = { item -> scope.launch { try { val payload = JSONObject().put("id", item.id).put("name", item.name).put("category", item.category).put("quantity", item.quantity).put("unit", item.unit).put("minimumQuantity", item.minimumQuantity).put("updatedAtEpochMillis", item.updatedAtEpochMillis).toString(); db.updateAndEnqueue(context, "inventory_item", item.id, payload) { db.inventoryDao().upsert(item) }; notice = "قلم انبار ویرایش شد." } catch (_: Exception) { notice = "ویرایش قلم انبار ناموفق بود." } } }, onDelete = { id -> scope.launch { db.deleteAndEnqueue(context, "inventory_item", id) { db.inventoryDao().deleteById(id) }; notice = "قلم انبار حذف شد." } })
                 Tab.BUSINESS -> {
-                CrmErpPage(currentUser, businessRecords, onLegacySave = { type, title, description, amount ->
+                TextButton(onClick = { tab = Tab.SETTINGS }) { Text("بازگشت به تنظیمات") }
+                CrmErpPage(currentUser, businessRecords, businessTombstones, onLegacySave = { type, title, description, amount ->
                     scope.launch { try {
                         val id = UUID.randomUUID().toString()
                         val now = System.currentTimeMillis()
@@ -664,7 +675,7 @@ private fun AuthPanel(
 
 private const val LOCAL_PROFILE_PREFIX = "local-"
 
-private fun tabIcon(t: Tab) = when (t) { Tab.HOME -> "⌂"; Tab.GREENHOUSE -> "🏡"; Tab.SENSORS -> "🌡"; Tab.CROP -> "🌱"; Tab.LOG -> "☑"; Tab.STOCK -> "▣"; Tab.MONEY -> "◉"; Tab.BUSINESS -> "CRM" }
+private fun tabIcon(t: Tab) = when (t) { Tab.HOME -> "⌂"; Tab.GREENHOUSE -> "🏡"; Tab.SENSORS -> "🌡"; Tab.CROP -> "🌱"; Tab.LOG -> "☑"; Tab.STOCK -> "▣"; Tab.MONEY -> "◉"; Tab.SETTINGS -> "⚙"; Tab.BUSINESS -> "CRM" }
 
 @Composable
 private fun Page(content: @Composable ColumnScope.() -> Unit) {
@@ -696,17 +707,19 @@ private fun Metric(title: String, value: String, modifier: Modifier = Modifier) 
 @Composable
 private fun HomePage(g: Int, c: Int, a: Int, s: Int, balance: Double, versionName: String, versionCode: Int) {
     Page {
-        PanelCard("به مولیدو آگرو خوش آمدید\nاطلاعات مزرعه ابتدا روی دستگاه شما ذخیره می‌شود و بدون اینترنت در دسترس است.")
-        Heading("اطلاعات نسخه")
-        PanelCard("نسخه برنامه: $versionName\nشماره ساخت: $versionCode\nبه‌روزرسانی: بررسی خودکار هنگام بازشدن برنامه؛ نصب نهایی با تأیید شما")
-        Heading("اطلاعات عمومی برنامه")
-        PanelCard("مولیدو آگرو؛ سامانه مدیریت کشاورزی و گلخانه برای محصولات خوراکی و زراعی. دامنه محصولات شامل خیار، گوجه‌فرنگی، بادمجان، انواع فلفل، توت‌فرنگی، سبزیجات و سایر محصولات قابل کشت است. گل‌ها و گیاهان زینتی در دامنه محصول قرار ندارند.")
-        Heading("نمای کلی")
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF285940)), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("فضای کشت شما", color = Color(0xFFBDE9C9), style = MaterialTheme.typography.labelLarge)
+                Text("به مولیدو آگرو خوش آمدید", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("اطلاعات مزرعه ابتدا روی دستگاه ذخیره می‌شود و بدون اینترنت در دسترس است.", color = Color(0xFFE0F2E5), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Heading("نمای کلی مزرعه")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Metric("گلخانه‌ها", g.toString(), Modifier.weight(1f)); Metric("دوره‌های فعال کشت", c.toString(), Modifier.weight(1f)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Metric("سوابق عملیات", a.toString(), Modifier.weight(1f)); Metric("اقلام انبار", s.toString(), Modifier.weight(1f)) }
         Metric("تراز مالی ثبت‌شده (ریال)", balance.asMoney(), Modifier.fillMaxWidth())
-        Heading("امکانات")
-        listOf("مدیریت گلخانه و مساحت", "دوره‌های کشت محصولات خوراکی", "ثبت آبیاری، تغذیه، کنترل آفات و برداشت", "مدیریت انبار نهاده‌ها و حداقل موجودی", "ثبت هزینه‌ها و درآمدها").forEach { PanelCard(it) }
+        Heading("درباره برنامه")
+        PanelCard("مدیریت گلخانه، کشت، عملیات، انبار و امور مالی در یک فضای فارسی.\nنسخه $versionName • ساخت $versionCode")
         Text("تشخیص تصویری و توصیه‌های هوشمند تا زمان اتصال مدل معتبر و آزمون میدانی، فعال محسوب نمی‌شوند.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }

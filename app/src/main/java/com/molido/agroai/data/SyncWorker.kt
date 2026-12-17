@@ -148,7 +148,10 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     private suspend fun pullRemoteChanges(base: String, token: String, db: AgroDatabase) {
         val prefs = applicationContext.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE)
-        val startCursor = prefs.getLong("remote_cursor", 0L)
+        // A cursor from a different account must never skip this account's history.
+        val accountId = SessionStore(applicationContext).userId() ?: return
+        val cursorKey = "remote_cursor:$accountId"
+        val startCursor = prefs.getLong(cursorKey, 0L)
         var newestCursor = startCursor
         val inbox = db.syncInboxDao()
         val outbox = db.syncOperationDao()
@@ -207,7 +210,7 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (newestCursor == pageStartCursor) break
         }
         if (newestCursor != startCursor) {
-            check(prefs.edit().putLong("remote_cursor", newestCursor).commit())
+            check(prefs.edit().putLong(cursorKey, newestCursor).commit())
         }
     }
 

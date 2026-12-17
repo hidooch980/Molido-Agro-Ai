@@ -275,7 +275,7 @@ class Credentials(BaseModel):
     password: str = Field(min_length=12,max_length=256)
 class Operation(BaseModel):
     idempotencyKey: str = Field(min_length=1,max_length=200)
-    entityType: Literal["greenhouse", "crop_cycle", "farm_activity", "inventory_item", "financial_entry", "customer", "supplier", "product", "sales_order", "purchase_order", "inventory_movement", "crm_activity", "crm_lead", "crm_followup", "support_ticket", "inventory_reservation", "harvest", "harvest_batch", "journal_entry", "settlement"]
+    entityType: Literal["greenhouse", "crop_cycle", "farm_activity", "inventory_item", "financial_entry", "customer", "supplier", "product", "opportunity", "sales_order", "purchase_order", "inventory_movement", "crm_activity", "crm_lead", "crm_followup", "support_ticket", "inventory_reservation", "harvest", "harvest_batch", "journal_entry", "settlement"]
     entityId: str = Field(min_length=1,max_length=200)
     operation: str = Field(pattern=r"^(CREATE|UPDATE|DELETE)$")
     payload: dict[str,Any] = Field(default_factory=dict)
@@ -519,7 +519,22 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                         "reason": "Idempotency key reused with a different request",
                     })
                 else:
-                    results.append(json.loads(old["result"]))
+                    previous = json.loads(old["result"])
+                    if (previous.get("status") == "applied" and
+                        previous.get("projectionStatus") in {"failed", "skipped_missing_customer", "skipped_duplicate_sku"}):
+                        current_record = c.execute("SELECT payload,version,updated_at,deleted FROM records WHERE user_id=? AND entity_type=? AND entity_id=?", (uid,op.entityType,op.entityId)).fetchone()
+                        # Never project an old replay over a newer version or tombstone.
+                        if current_record and current_record["version"] == previous.get("serverVersion"):
+                            try:
+                                previous["projectionStatus"] = materialize_record(c, uid, op.entityType, op.entityId,
+                                    current_record["payload"], decrypt_payload(current_record["payload"]),
+                                    current_record["updated_at"], bool(current_record["deleted"]))
+                                c.execute("UPDATE operations SET result=? WHERE user_id=? AND idempotency_key=?",
+                                          (json.dumps(previous), uid, op.idempotencyKey))
+                            except Exception as exc:
+                                print(json.dumps({"event":"sync_bridge_retry_failed","entityType":op.entityType,
+                                                  "entityId":op.entityId,"error":type(exc).__name__}), flush=True)
+                    results.append(previous)
                 continue
             current=c.execute("SELECT version FROM records WHERE user_id=? AND entity_type=? AND entity_id=?",(uid,op.entityType,op.entityId)).fetchone()
             version=current["version"] if current else 0
@@ -537,11 +552,14 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                 metric("sync_push_applied")
                 try:
                     bridge_status = materialize_record(c, uid, op.entityType, op.entityId, payload, op.payload, updated_at, bool(deleted))
+                    if bridge_status != "ignored":
+                        result["projectionStatus"] = bridge_status
                     if bridge_status.startswith("skipped"):
                         print(json.dumps({"event":"sync_bridge_skipped","entityType":op.entityType,
                                           "entityId":op.entityId,"reason":bridge_status}, ensure_ascii=False), flush=True)
                 except Exception as exc:
                     # The bridge must never break the sync contract; report and continue.
+                    result["projectionStatus"] = "failed"
                     print(json.dumps({"event":"sync_bridge_failed","entityType":op.entityType,
                                       "entityId":op.entityId,"error":type(exc).__name__}, ensure_ascii=False), flush=True)
             c.execute("INSERT INTO operations(user_id,idempotency_key,result,created_at,request_hash) VALUES(?,?,?,?,?)",(uid,op.idempotencyKey,json.dumps(result),int(time.time()),request_hash))

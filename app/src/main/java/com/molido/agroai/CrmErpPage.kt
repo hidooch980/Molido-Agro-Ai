@@ -35,7 +35,7 @@ private val businessKinds = listOf(
 )
 
 @Composable
-fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.BusinessRecordEntity>, onLegacySave: (String, String, String, Double) -> Unit, onNotice: (String) -> Unit) {
+fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.BusinessRecordEntity>, tombstones: List<com.molido.agroai.data.SyncInboxEntity>, onLegacySave: (String, String, String, Double) -> Unit, onNotice: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf("CUSTOMER") }
@@ -204,7 +204,12 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
             }
             Divider()
             Text("سوابق ثبت‌شده روی این دستگاه", fontWeight = FontWeight.Bold)
-            records.take(30).forEach { record ->
+            // Once the server copy has arrived it is authoritative for already-sent rows.
+            // Keep pending/conflicted drafts visible so remote data never hides local work.
+            val remoteKeys = legacyRecords.map { it.recordType to it.id }.toSet()
+            val deletedKeys = tombstones.map { it.entityType to it.entityId }.toSet()
+            records.filterNot { it.syncState == "SYNCED" && (it.entityType to it.entityId) in (remoteKeys + deletedKeys) }
+                .take(30).forEach { record ->
                 val data = runCatching { JSONObject(SyncPayloadCipher.decrypt(record.encryptedPayload)) }.getOrNull()
                 Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -212,6 +217,33 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                         Text(data?.optString("name").takeUnless { it.isNullOrBlank() } ?: data?.optString("title").takeUnless { it.isNullOrBlank() } ?: data?.optString("subject").takeUnless { it.isNullOrBlank() } ?: record.entityId)
                         Text("شناسه: " + record.entityId, style = MaterialTheme.typography.labelSmall)
                         Text("وضعیت همگام‌سازی: " + when (record.syncState) { "SYNCED" -> "ارسال‌شده"; "CONFLICT" -> "نیازمند بررسی تعارض"; "LOCAL_ONLY" -> "فقط روی این دستگاه"; else -> "در صف ارسال" }, style = MaterialTheme.typography.labelSmall)
+                        if (record.syncState == "CONFLICT" && record.accountId == accountId) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    BusinessLocalStore.get(context).businessDao().setState(record.id, "PENDING")
+                                    BusinessSyncScheduler.enqueue(context)
+                                    onNotice("درخواست بررسی دوباره در صف همگام‌سازی قرار گرفت.")
+                                }
+                            }) { Text("تلاش دوباره برای همگام‌سازی") }
+                        }
+                    }
+                }
+            }
+            if (!accountId.isNullOrBlank()) {
+                val localIds = records.filter { it.accountId == accountId && it.syncState != "SYNCED" }
+                    .map { it.entityType to it.entityId }.toSet()
+                val remoteRecords = legacyRecords.filter { (it.recordType to it.id) !in localIds }
+                if (remoteRecords.isNotEmpty()) {
+                    Text("سوابق دریافت‌شده از همگام‌سازی", fontWeight = FontWeight.Bold)
+                    remoteRecords.take(30).forEach { record ->
+                        Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(businessKinds.firstOrNull { it.first == record.recordType.uppercase() }?.second
+                                    ?: when (record.recordType) { "harvest_batch" -> "برداشت"; "support_ticket" -> "درخواست پشتیبانی"; else -> record.recordType }, fontWeight = FontWeight.SemiBold)
+                                Text(record.title)
+                                Text("شناسه: " + record.id, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }

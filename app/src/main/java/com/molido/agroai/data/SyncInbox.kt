@@ -29,6 +29,11 @@ interface SyncInboxDao {
     @Query("SELECT * FROM sync_inbox WHERE state IN ('PENDING_REVIEW','CONFLICT') ORDER BY updatedAtEpochMillis")
     fun observePending(): Flow<List<SyncInboxEntity>>
 
+    @Query("""SELECT * FROM sync_inbox AS item WHERE item.deleted = 1 AND item.state IN ('APPLIED','SYNCED','RESOLVED_SERVER')
+        AND item.serverVersion = (SELECT MAX(other.serverVersion) FROM sync_inbox AS other
+            WHERE other.entityType = item.entityType AND other.entityId = item.entityId)""")
+    fun observeAppliedTombstones(): Flow<List<SyncInboxEntity>>
+
     @Query("SELECT * FROM sync_inbox WHERE entityType = :type AND entityId = :id ORDER BY serverVersion DESC LIMIT 1")
     suspend fun latest(type: String, id: String): SyncInboxEntity?
 
