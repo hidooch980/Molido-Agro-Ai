@@ -141,6 +141,24 @@ def test_offline_ticket_cannot_reference_another_accounts_customer(tmp_path, mon
     assert client.get("/v1/crm/tickets", headers=other).json()["items"] == []
 
 
+def test_ticket_created_by_api_and_status_are_visible_to_account_devices(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    headers = account(client, "api_ticket_sync")
+    other = account(client, "api_ticket_other")
+    customer = client.post("/v1/crm/customers", headers=headers, json={"name": "Buyer"}).json()
+    response = client.post("/v1/crm/tickets", headers=headers, json={
+        "customerId": customer["id"], "subject": "Help", "description": "Details"})
+    assert response.status_code == 200, response.text
+    ticket_id = response.json()["id"]
+    first = client.post("/v1/sync/pull", headers=headers, json={"cursor": 0}).json()
+    change = next(x for x in first["changes"] if x["entityId"] == ticket_id)
+    assert change["version"] == 1 and change["payload"]["status"] == "OPEN"
+    assert client.post("/v1/sync/pull", headers=other, json={"cursor": 0}).json()["changes"] == []
+    assert client.patch(f"/v1/crm/tickets/{ticket_id}", headers=headers, params={"status": "RESOLVED"}).status_code == 200
+    changes = client.post("/v1/sync/pull", headers=headers, json={"cursor": first["cursor"]}).json()["changes"]
+    assert len(changes) == 1 and changes[0]["version"] == 2 and changes[0]["payload"]["status"] == "RESOLVED"
+
+
 def test_offline_opportunity_is_projected_updated_and_deleted(tmp_path, monkeypatch):
     client = make_client(tmp_path, monkeypatch)
     headers = account(client, "bridge_opportunity")
