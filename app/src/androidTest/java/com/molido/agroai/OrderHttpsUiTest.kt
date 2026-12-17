@@ -51,7 +51,7 @@ class OrderHttpsUiTest {
         act("ثبت ارسال")
         waitFor("ثبت تحویل و کسر موجودی")
         act("ثبت تحویل و کسر موجودی")
-        waitFor("DELIVERED")
+        waitFor("تحویل‌شده")
         val balance = get("/v1/erp/inventory/balances", token).getJSONArray("items").getJSONObject(0)
         org.junit.Assert.assertEquals(8.0, balance.getDouble("quantity"), 0.001)
         val journal = get("/v1/erp/accounting/journals", token).getJSONArray("items").getJSONObject(0)

@@ -8,7 +8,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -39,15 +41,34 @@ class HttpsWorkerIntegrationTest {
         db.syncOperationDao().enqueue(SyncOperationEntity(id = id, idempotencyKey = "https-worker:$id", entityType = "customer", entityId = id,
             operation = "CREATE", payloadJson = SyncPayloadCipher.encrypt(context, JSONObject().put("name", "HTTPS Worker").toString())))
         val manager = WorkManager.getInstance(context)
-        val request = OneTimeWorkRequestBuilder<AgroSyncWorker>().build()
-        manager.enqueue(request).result.get()
-        var state: WorkInfo.State? = null
-        for (attempt in 0 until 60) {
-            state = manager.getWorkInfoById(request.id).get()?.state
-            if (state == WorkInfo.State.SUCCEEDED || state == WorkInfo.State.FAILED) break
-            Thread.sleep(1000)
+        fun runWorker() {
+            val request = OneTimeWorkRequestBuilder<AgroSyncWorker>().build()
+            manager.enqueue(request).result.get()
+            var state: WorkInfo.State? = null
+            for (attempt in 0 until 60) {
+                state = manager.getWorkInfoById(request.id).get()?.state
+                if (state == WorkInfo.State.SUCCEEDED || state == WorkInfo.State.FAILED) break
+                Thread.sleep(1000)
+            }
+            assertEquals(WorkInfo.State.SUCCEEDED, state)
         }
-        assertEquals(WorkInfo.State.SUCCEEDED, state)
+        runWorker()
         assertEquals("SYNCED", db.syncOperationDao().findByIdempotencyKey("https-worker:$id")?.state)
+        val remote = URL("$base/v1/sync/push").openConnection() as HttpURLConnection
+        try {
+            remote.requestMethod = "POST"; remote.doOutput = true
+            remote.setRequestProperty("Content-Type", "application/json")
+            remote.setRequestProperty("Authorization", "Bearer $token")
+            val op = JSONObject().put("idempotencyKey", "remote-update:$id").put("entityType", "customer")
+                .put("entityId", id).put("operation", "UPDATE").put("baseVersion", 1)
+                .put("payload", JSONObject().put("name", "Remote HTTPS update"))
+            remote.outputStream.use { it.write(JSONObject().put("operations", JSONArray().put(op)).toString().toByteArray()) }
+            assertEquals(200, remote.responseCode)
+            assertEquals("applied", JSONObject(remote.inputStream.bufferedReader().use { it.readText() })
+                .getJSONArray("results").getJSONObject(0).getString("status"))
+        } finally { remote.disconnect() }
+        runWorker()
+        assertEquals(2, db.syncInboxDao().latest("customer", id)?.serverVersion)
+        assertEquals("Remote HTTPS update", db.businessRecordDao().observeAll().first().first { it.id == id }.title)
     }
 }

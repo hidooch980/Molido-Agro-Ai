@@ -27,6 +27,7 @@ class MainActivityUiTest {
 
     @Test
     fun createAccountButtonShowsValidationInsteadOfAppearingUnresponsive() {
+        composeRule.onNodeWithText("تنظیمات").performScrollTo().performClick()
         composeRule.onNodeWithText("ساخت حساب").performScrollTo().performClick()
         composeRule.onNodeWithText("نام کاربری باید ۳ تا ۶۴ نویسه", substring = true)
             .performScrollTo().assertIsDisplayed()

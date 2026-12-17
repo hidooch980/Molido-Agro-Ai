@@ -120,13 +120,15 @@ private fun AgroApp() {
                 Text("مدیریت هوشمند کشاورزی و گلخانه", color = Muted)
                 Text(notice, color = Color(0xFF9BE0B1), style = MaterialTheme.typography.bodySmall)
             }
-            UpdateCheckerCard()
-            ServerPanel(context)
-            AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
-                authRevision += 1
-                scope.launch {
-                    currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
-                    boundAccount = db.appMetadataDao().value("bound_account_id")
+            if (tab == Tab.SETTINGS) {
+                UpdateCheckerCard()
+                ServerPanel(context)
+                AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
+                    authRevision += 1
+                    scope.launch {
+                        currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
+                        boundAccount = db.appMetadataDao().value("bound_account_id")
+                    }
                 }
             }
             if (!accountStateLoaded) {
@@ -135,8 +137,10 @@ private fun AgroApp() {
                 PanelCard("اطلاعات این دستگاه به حساب دیگری متصل است. برای مشاهده اطلاعات خصوصی، با همان حساب وارد شوید.")
             } else {
                 SyncInboxPanel(context, db)
-                BackupPanel(context, db)
-                GitHubBackupPanel(db)
+                if (tab == Tab.SETTINGS) {
+                    BackupPanel(context, db)
+                    GitHubBackupPanel(db)
+                }
                 when (tab) {
                 Tab.SETTINGS -> Page {
                     Heading("تنظیمات برنامه")

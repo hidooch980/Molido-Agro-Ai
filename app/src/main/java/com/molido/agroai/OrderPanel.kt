@@ -16,6 +16,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private data class OrderRow(val id: String, val kind: String, val status: String, val total: Double)
+private fun orderStatusLabel(status: String) = when (status) {
+    "DRAFT" -> "پیش‌نویس"; "CONFIRMED" -> "تأییدشده"; "SHIPPED" -> "ارسال‌شده"
+    "DELIVERED" -> "تحویل‌شده"; "RECEIVED" -> "دریافت‌شده"; "FULFILLED" -> "تکمیل‌شده"
+    "CANCELLED" -> "لغوشده"; else -> status
+}
+private fun orderActionLabel(action: String) = when (action) {
+    "CONFIRM" -> "تأیید"; "CANCEL" -> "لغو"; "SHIP" -> "ارسال"
+    "DELIVER" -> "تحویل"; "RECEIVE" -> "دریافت"; "FULFILL" -> "تکمیل"; else -> action
+}
 
 @Composable
 fun OrderPanel(context: Context) {
@@ -45,7 +54,7 @@ fun OrderPanel(context: Context) {
             OutlinedButton(onClick = { refresh() }, enabled = !busy) { Text("دریافت سفارش‌ها") }
             orders.forEach { order ->
                 Text((if (order.kind == "SALES") "فروش" else "خرید") + " • " + order.id.take(12))
-                Text("وضعیت: ${order.status} • مبلغ: ${order.total} ریال", style = MaterialTheme.typography.bodySmall)
+                Text("وضعیت: ${orderStatusLabel(order.status)} • مبلغ: ${order.total} ریال", style = MaterialTheme.typography.bodySmall)
                 val actions = when (order.status) {
                     "DRAFT" -> listOf("CONFIRM" to "تأیید", "CANCEL" to "لغو")
                     "CONFIRMED" -> if (order.kind == "SALES") listOf("SHIP" to "ثبت ارسال", "FULFILL" to "تحویل و کسر موجودی", "CANCEL" to "لغو")
@@ -62,7 +71,7 @@ fun OrderPanel(context: Context) {
     }
     selected?.let { (order, action) ->
         AlertDialog(onDismissRequest = { selected = null }, title = { Text("تأیید عملیات سفارش") },
-            text = { Text("عملیات $action برای سفارش ${order.id.take(12)} انجام شود؟ تأیید یا تکمیل ممکن است موجودی و سند مالی را تغییر دهد.") },
+            text = { Text("عملیات ${orderActionLabel(action)} برای سفارش ${order.id.take(12)} انجام شود؟ تأیید یا تکمیل ممکن است موجودی و سند مالی را تغییر دهد.") },
             dismissButton = { TextButton(onClick = { selected = null }) { Text("انصراف") } },
             confirmButton = { TextButton(onClick = {
                 selected = null
