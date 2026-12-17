@@ -357,6 +357,13 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
                 _post_order_journal(c,user,order_id,order["total"],"PURCHASE",now,encrypt_payload)
             result={"id":order_id,"status":state,"action":action,"idempotencyKey":body.idempotencyKey}
             c.execute("UPDATE business_orders SET status=? WHERE user_id=? AND order_id=?",(state,user,order_id))
+            entity_type="sales_order" if order["order_type"]=="SALES" else "purchase_order"
+            record=c.execute("SELECT payload,version,deleted FROM records WHERE user_id=? AND entity_type=? AND entity_id=?",(user,entity_type,order_id)).fetchone()
+            if record and not record["deleted"]:
+                sync_payload=decrypt_payload(record["payload"]); sync_payload["status"]=state
+                encrypted=encrypt_payload(sync_payload); version=record["version"]+1
+                c.execute("UPDATE records SET payload=?,version=?,updated_at=? WHERE user_id=? AND entity_type=? AND entity_id=?",(encrypted,version,now,user,entity_type,order_id))
+                c.execute("INSERT INTO change_log(user_id,entity_type,entity_id,payload,version,updated_at,deleted) VALUES(?,?,?,?,?,?,0)",(user,entity_type,order_id,encrypted,version,now))
             c.execute("INSERT INTO business_transition_keys VALUES(?,?,?,?)",(user,body.idempotencyKey,json.dumps(result),now))
         return result
 

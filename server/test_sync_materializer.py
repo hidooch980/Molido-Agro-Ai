@@ -201,8 +201,14 @@ def test_offline_order_is_only_a_draft_and_cannot_overwrite_transition(tmp_path,
     assert order["status"] == "DRAFT" and order["total"] == 14
     assert client.get("/v1/erp/inventory/balances", headers=headers).json()["items"] == []
     assert client.post("/v1/erp/orders/order-one/transition", headers=headers, json={"action": "CANCEL", "idempotencyKey": "cancel-order-01"}).status_code == 200
-    update = push(client, headers, "order-update", "sales_order", "order-one", body, operation="UPDATE", base_version=1)
-    assert update["projectionStatus"] == "skipped_order_requires_domain_workflow"
+    changes = client.post("/v1/sync/pull", headers=headers, json={"cursor": 0}).json()["changes"]
+    order_changes = [change for change in changes if change["entityId"] == "order-one"]
+    assert order_changes[-1]["version"] == 2 and order_changes[-1]["payload"]["status"] == "CANCELLED"
+    assert client.post("/v1/erp/orders/order-one/transition", headers=headers, json={"action": "CANCEL", "idempotencyKey": "cancel-order-01"}).status_code == 200
+    replay_changes = client.post("/v1/sync/pull", headers=headers, json={"cursor": 0}).json()["changes"]
+    assert len([change for change in replay_changes if change["entityId"] == "order-one"]) == 2
+    update = push(client, headers, "order-update", "sales_order", "order-one", body, operation="UPDATE", base_version=2)
+    assert update["status"] == "conflict"
     assert client.get("/v1/erp/orders", headers=headers).json()["items"][0]["status"] == "CANCELLED"
 
 

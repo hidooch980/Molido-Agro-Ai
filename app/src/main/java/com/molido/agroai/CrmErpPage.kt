@@ -254,6 +254,15 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                                     }
                                     Text("وضعیت درخواست: $label", style = MaterialTheme.typography.labelSmall)
                                 }
+                                if (record.recordType in setOf("sales_order", "purchase_order")) {
+                                    val label = when (record.status) {
+                                        "DRAFT" -> "پیش‌نویس"; "CONFIRMED" -> "تأییدشده"
+                                        "SHIPPED" -> "ارسال‌شده"; "DELIVERED" -> "تحویل‌شده"
+                                        "RECEIVED" -> "دریافت‌شده"; "FULFILLED" -> "تکمیل‌شده"
+                                        "CANCELLED" -> "لغوشده"; else -> record.status
+                                    }
+                                    Text("وضعیت سفارش: $label", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }

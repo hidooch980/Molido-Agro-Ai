@@ -538,7 +538,14 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                 continue
             current=c.execute("SELECT version FROM records WHERE user_id=? AND entity_type=? AND entity_id=?",(uid,op.entityType,op.entityId)).fetchone()
             version=current["version"] if current else 0
-            if version != op.baseVersion:
+            order_exists = False
+            if op.entityType in {"sales_order", "purchase_order"} and op.operation != "CREATE":
+                has_orders = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='business_orders'").fetchone()
+                order_exists = bool(has_orders and c.execute("SELECT 1 FROM business_orders WHERE user_id=? AND order_id=?",(uid,op.entityId)).fetchone())
+            if order_exists:
+                result={"idempotencyKey":op.idempotencyKey,"status":"conflict","serverVersion":version,"reason":"Order changes require the domain workflow"}
+                metric("sync_push_conflict")
+            elif version != op.baseVersion:
                 result={"idempotencyKey":op.idempotencyKey,"status":"conflict","serverVersion":version}
                 metric("sync_push_conflict")
             else:
