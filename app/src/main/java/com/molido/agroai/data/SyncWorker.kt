@@ -51,7 +51,9 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 rounds += 1
             }
             pullRemoteChanges(base, token, db)
-            Result.success()
+            // A bounded run must not leave immediately sendable operations waiting
+            // for the next periodic sync when more than five batches are queued.
+            if (dao.due(limit = 1).isNotEmpty()) Result.retry() else Result.success()
         } catch (e: java.io.IOException) {
             dueRetry(dao, e)
             Result.retry()
