@@ -82,6 +82,21 @@ class AccountSwitchTest {
     }
 
     @Test
+    fun previewIncludesConflictsAndDeviceOnlyRecords() = runBlocking {
+        db.bindToAccount(ACCOUNT_A)
+        val dao = business.businessDao()
+        listOf("CONFLICT", "LOCAL_ONLY", "WAITING_DEPENDENCY", "SYNCED").forEachIndexed { index, state ->
+            dao.put(BusinessLocalRecord(id = "record-$index", accountId = ACCOUNT_A,
+                entityType = "customer", entityId = "customer-$index", encryptedPayload = "cipher", syncState = state))
+        }
+        dao.put(BusinessLocalRecord(id = "other", accountId = ACCOUNT_B,
+            entityType = "customer", entityId = "other", encryptedPayload = "cipher", syncState = "CONFLICT"))
+        val preview = AccountSwitch.preview(context, db, business)
+        assertEquals(3, preview.pendingBusinessRecords)
+        assertTrue(preview.hasUnsyncedWork)
+    }
+
+    @Test
     fun switchingWipesEveryRowAndUnbindsTheDevice() = runBlocking {
         db.bindToAccount(ACCOUNT_A)
         SessionStore(context).saveLocalProfile(ACCOUNT_A)

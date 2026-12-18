@@ -40,7 +40,7 @@ object AccountSwitch {
             boundAccountId = bound,
             activeAccountId = active,
             outstandingSyncOperations = db.syncOperationDao().outstandingCount(),
-            pendingBusinessRecords = if (accountId == null) 0 else business.businessDao().countPending(accountId)
+            pendingBusinessRecords = if (accountId == null) 0 else business.businessDao().countUnsynced(accountId)
         )
     }
 

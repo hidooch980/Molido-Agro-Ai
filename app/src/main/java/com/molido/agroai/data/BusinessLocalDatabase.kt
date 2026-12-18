@@ -49,6 +49,9 @@ interface BusinessLocalDao {
 
     @Query("SELECT COUNT(*) FROM business_local_records WHERE accountId = :accountId AND syncState IN ('PENDING', 'WAITING_DEPENDENCY')")
     suspend fun countPending(accountId: String): Int
+
+    @Query("SELECT COUNT(*) FROM business_local_records WHERE accountId = :accountId AND syncState != 'SYNCED'")
+    suspend fun countUnsynced(accountId: String): Int
 }
 
 @Database(entities = [BusinessLocalRecord::class], version = 1, exportSchema = false)
