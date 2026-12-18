@@ -742,7 +742,7 @@ private fun GreenhousePage(items: List<GreenhouseEntity>, onSave: (String, Doubl
         Field("مساحت (مترمربع)", area) { area = it }
         Text("مساحت گلخانه باید بین ۱٬۰۰۰ تا ۵٬۰۰۰ مترمربع باشد.", color = Muted, style = MaterialTheme.typography.bodySmall)
         Field("موقعیت یا توضیحات", location) { location = it }
-        Button(onClick = { onSave(name, area.toDouble(), location); name = ""; area = ""; location = "" }, enabled = name.isNotBlank() && (area.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ذخیره گلخانه") }
+        Button(onClick = { onSave(name, area.localizedDoubleOrNull()!!, location); name = ""; area = ""; location = "" }, enabled = name.isNotBlank() && (area.localizedDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ذخیره گلخانه") }
         Heading("گلخانه‌های ثبت‌شده (${items.size})")
         if (items.isEmpty()) PanelCard("هنوز گلخانه‌ای ثبت نشده است.")
         items.forEach { item ->
@@ -756,7 +756,7 @@ private fun GreenhousePage(items: List<GreenhouseEntity>, onSave: (String, Doubl
                     Field("نام گلخانه", editName) { editName = it }
                     Field("مساحت", editArea) { editArea = it }
                     Field("موقعیت", editLocation) { editLocation = it }
-                    Button(enabled = editName.isNotBlank() && (editArea.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), onClick = { onUpdate(item.copy(name = editName.trim(), areaSquareMeters = editArea.toDouble(), location = editLocation.trim())); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editName.isNotBlank() && (editArea.localizedDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), onClick = { onUpdate(item.copy(name = editName.trim(), areaSquareMeters = editArea.localizedDoubleOrNull()!!, location = editLocation.trim())); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -783,7 +783,7 @@ private fun CropPage(greenhouses: List<GreenhouseEntity>, cycles: List<CropCycle
         Field("مساحت زیر کشت (مترمربع)", area) { area = it }
         Field("تعداد بوته (اختیاری)", plants) { plants = it }
         Field("یادداشت", notes) { notes = it }
-        Button(onClick = { onSave(greenhouse, crop, area.toDouble(), plants.toIntOrNull(), notes); area = ""; plants = ""; notes = "" }, enabled = greenhouse.isNotBlank() && (area.toDoubleOrNull()?.let { value -> value.isFinite() && value > 0.0 && value <= (greenhouses.firstOrNull { it.id == greenhouse }?.areaSquareMeters ?: 0.0) } == true) && (plants.isBlank() || (plants.toIntOrNull() ?: -1) >= 0), modifier = Modifier.fillMaxWidth()) { Text("ثبت دوره کشت") }
+        Button(onClick = { onSave(greenhouse, crop, area.localizedDoubleOrNull()!!, plants.localizedIntOrNull(), notes); area = ""; plants = ""; notes = "" }, enabled = greenhouse.isNotBlank() && (area.localizedDoubleOrNull()?.let { value -> value.isFinite() && value > 0.0 && value <= (greenhouses.firstOrNull { it.id == greenhouse }?.areaSquareMeters ?: 0.0) } == true) && (plants.isBlank() || (plants.localizedIntOrNull() ?: -1) >= 0), modifier = Modifier.fillMaxWidth()) { Text("ثبت دوره کشت") }
         Heading("دوره‌ها (${cycles.size})")
         if (cycles.isEmpty()) PanelCard("دوره کشتی ثبت نشده است.")
         cycles.forEach { item ->
@@ -796,7 +796,7 @@ private fun CropPage(greenhouses: List<GreenhouseEntity>, cycles: List<CropCycle
                 PanelCard("${CropCatalog.find(item.cropCode)?.persianName ?: item.cropCode} • $gh\n${item.plantedAreaSquareMeters.asMoney()} مترمربع • ${if (item.status == "ACTIVE") "فعال" else item.status}")
                 if (editing) {
                     Field("مساحت زیر کشت", editArea) { editArea = it }; Field("تعداد بوته", editPlants) { editPlants = it }; Field("یادداشت", editNotes) { editNotes = it }
-                    Button(enabled = editArea.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= (greenhouses.firstOrNull { g -> g.id == item.greenhouseId }?.areaSquareMeters ?: 0.0) } == true && (editPlants.isBlank() || (editPlants.toIntOrNull() ?: -1) >= 0), onClick = { onUpdate(item.copy(plantedAreaSquareMeters = editArea.toDouble(), plantCount = editPlants.toIntOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editArea.localizedDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= (greenhouses.firstOrNull { g -> g.id == item.greenhouseId }?.areaSquareMeters ?: 0.0) } == true && (editPlants.isBlank() || (editPlants.localizedIntOrNull() ?: -1) >= 0), onClick = { onUpdate(item.copy(plantedAreaSquareMeters = editArea.localizedDoubleOrNull()!!, plantCount = editPlants.localizedIntOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -827,7 +827,7 @@ private fun ActivityPage(greenhouses: List<GreenhouseEntity>, items: List<FarmAc
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f)) { Field("مقدار", qty) { qty = it } }; Column(Modifier.weight(1f)) { Field("واحد", unit) { unit = it } } }
         Field("هزینه (ریال، اختیاری)", cost) { cost = it }
         Field("یادداشت", notes) { notes = it }
-        Button(onClick = { onSave(greenhouse.ifBlank { null }, null, type, title, qty.toDoubleOrNull(), unit, cost.toDoubleOrNull(), notes); title = ""; qty = ""; cost = ""; notes = "" }, enabled = title.isNotBlank() && (qty.isBlank() || (qty.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (cost.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)), modifier = Modifier.fillMaxWidth()) { Text("ثبت عملیات") }
+        Button(onClick = { onSave(greenhouse.ifBlank { null }, null, type, title, qty.localizedDoubleOrNull(), unit, cost.localizedDoubleOrNull(), notes); title = ""; qty = ""; cost = ""; notes = "" }, enabled = title.isNotBlank() && (qty.isBlank() || (qty.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (cost.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)), modifier = Modifier.fillMaxWidth()) { Text("ثبت عملیات") }
         Heading("سوابق اخیر")
         if (items.isEmpty()) PanelCard("عملیاتی ثبت نشده است.")
         items.forEach { item ->
@@ -841,7 +841,7 @@ private fun ActivityPage(greenhouses: List<GreenhouseEntity>, items: List<FarmAc
                 PanelCard("$label • ${item.title}\n${item.quantity?.let { it.asMoney() + " " + (item.unit ?: "") } ?: "بدون مقدار"}${item.cost?.let { " • هزینه ${it.asMoney()} ریال" } ?: ""}\n${item.notes}")
                 if (editing) {
                     Field("شرح عملیات", editTitle) { editTitle = it }; Field("مقدار", editQuantity) { editQuantity = it }; Field("هزینه", editCost) { editCost = it }; Field("یادداشت", editNotes) { editNotes = it }
-                    Button(enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || editQuantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true) && (editCost.isBlank() || editCost.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true), onClick = { onUpdate(item.copy(title = editTitle.trim(), quantity = editQuantity.toDoubleOrNull(), cost = editCost.toDoubleOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || editQuantity.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true) && (editCost.isBlank() || editCost.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true), onClick = { onUpdate(item.copy(title = editTitle.trim(), quantity = editQuantity.localizedDoubleOrNull(), cost = editCost.localizedDoubleOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -857,7 +857,7 @@ private fun StockPage(items: List<InventoryItemEntity>, onSave: (String, String,
         Field("نام قلم", name) { name = it }; Field("دسته‌بندی", category) { category = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f)) { Field("موجودی", quantity) { quantity = it } }; Column(Modifier.weight(1f)) { Field("واحد", unit) { unit = it } } }
         Field("حداقل موجودی هشدار", minimum) { minimum = it }
-        Button(onClick = { onSave(name, category, quantity.toDouble(), unit, minimum.toDoubleOrNull() ?: 0.0); name = ""; quantity = "" }, enabled = name.isNotBlank() && (quantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true) && (minimum.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ثبت قلم انبار") }
+        Button(onClick = { onSave(name, category, quantity.localizedDoubleOrNull()!!, unit, minimum.localizedDoubleOrNull() ?: 0.0); name = ""; quantity = "" }, enabled = name.isNotBlank() && (quantity.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true) && (minimum.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ثبت قلم انبار") }
         Heading("موجودی (${items.size})")
         if (items.isEmpty()) PanelCard("انبار خالی است.")
         items.forEach { item ->
@@ -870,7 +870,7 @@ private fun StockPage(items: List<InventoryItemEntity>, onSave: (String, String,
                 PanelCard("${item.name} • ${item.quantity.asMoney()} ${item.unit}\n${item.category} • حداقل ${item.minimumQuantity.asMoney()}${if (item.quantity <= item.minimumQuantity) "\nهشدار: موجودی به حداقل رسیده" else ""}")
                 if (editing) {
                     Field("نام قلم", editName) { editName = it }; Field("دسته‌بندی", editCategory) { editCategory = it }; Field("موجودی", editQuantity) { editQuantity = it }; Field("حداقل موجودی", editMinimum) { editMinimum = it }
-                    Button(enabled = editName.isNotBlank() && editQuantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true && editMinimum.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true, onClick = { onUpdate(item.copy(name = editName.trim(), category = editCategory.trim(), quantity = editQuantity.toDouble(), minimumQuantity = editMinimum.toDouble(), updatedAtEpochMillis = System.currentTimeMillis())); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editName.isNotBlank() && editQuantity.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true && editMinimum.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true, onClick = { onUpdate(item.copy(name = editName.trim(), category = editCategory.trim(), quantity = editQuantity.localizedDoubleOrNull()!!, minimumQuantity = editMinimum.localizedDoubleOrNull()!!, updatedAtEpochMillis = System.currentTimeMillis())); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -888,7 +888,7 @@ private fun FinancePage(items: List<FinancialEntryEntity>, balance: Double, onSa
             Button(onClick = { type = "INCOME" }, modifier = Modifier.weight(1f)) { Text(if (type == "INCOME") "✓ درآمد" else "درآمد") }
         }
         Field("دسته‌بندی", category) { category = it }; Field("مبلغ به ریال", amount) { amount = it }; Field("شرح", description) { description = it }
-        Button(onClick = { onSave(type, category, amount.toDouble(), description); amount = ""; description = "" }, enabled = amount.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true, modifier = Modifier.fillMaxWidth()) { Text("ثبت سند مالی") }
+        Button(onClick = { onSave(type, category, amount.localizedDoubleOrNull()!!, description); amount = ""; description = "" }, enabled = amount.localizedDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true, modifier = Modifier.fillMaxWidth()) { Text("ثبت سند مالی") }
         Metric("تراز خالص (ریال)", balance.asMoney(), Modifier.fillMaxWidth())
         Heading("اسناد مالی (${items.size})")
         if (items.isEmpty()) PanelCard("سندی ثبت نشده است.")
@@ -901,7 +901,7 @@ private fun FinancePage(items: List<FinancialEntryEntity>, balance: Double, onSa
                 PanelCard("${if (item.type == "INCOME") "درآمد" else "هزینه"} • ${item.category}\n${item.amount.asMoney()} ریال\n${item.description}")
                 if (editing) {
                     Field("دسته‌بندی", editCategory) { editCategory = it }; Field("مبلغ", editAmount) { editAmount = it }; Field("شرح", editDescription) { editDescription = it }
-                    Button(enabled = editCategory.isNotBlank() && editAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true, onClick = { onUpdate(item.copy(category = editCategory.trim(), amount = editAmount.toDouble(), description = editDescription)); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editCategory.isNotBlank() && editAmount.localizedDoubleOrNull()?.let { it.isFinite() && it > 0 } == true, onClick = { onUpdate(item.copy(category = editCategory.trim(), amount = editAmount.localizedDoubleOrNull()!!, description = editDescription)); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
