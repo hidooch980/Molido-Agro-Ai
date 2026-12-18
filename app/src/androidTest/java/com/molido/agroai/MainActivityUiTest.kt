@@ -1,6 +1,7 @@
 package com.molido.agroai
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -16,6 +17,20 @@ import org.junit.Test
 class MainActivityUiTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun greenhouseAcceptsPersianAreaDigits() {
+        composeRule.onNodeWithText("گلخانه").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("نام گلخانه").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("نام گلخانه").performScrollTo().performTextInput("آزمایش اعداد ${System.nanoTime()}")
+        composeRule.onNodeWithText("مساحت (مترمربع)").performScrollTo().performTextInput("۱۵۰۰")
+        composeRule.onNodeWithText("ذخیره گلخانه").performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("گلخانه ثبت شد", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 
     @Test
     fun dashboardAndNavigationRenderInPersian() {

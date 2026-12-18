@@ -148,7 +148,7 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                     OutlinedTextField(unit, { unit = it }, label = { Text("واحد (مثلاً kg)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(price, { price = it }, label = { Text("قیمت فروش") }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
-                        val value = price.toDoubleOrNull()
+                        val value = price.localizedDoubleOrNull()
                         if (name.trim().length < 2 || value == null || value < 0) onNotice("نام و قیمت معتبر محصول را وارد کنید.")
                         else persist("product", JSONObject().put("sku", "LOCAL-" + UUID.randomUUID().toString().take(8)).put("name", name.trim()).put("unit", unit).put("salePrice", value).put("purchasePrice", 0))
                     }, modifier = Modifier.fillMaxWidth()) { Text("ثبت محصول") }
@@ -158,7 +158,7 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                     OutlinedTextField(subject, { subject = it }, label = { Text("عنوان فرصت فروش") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(price, { price = it }, label = { Text("ارزش پیش‌بینی‌شده") }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
-                        val value = price.toDoubleOrNull()
+                        val value = price.localizedDoubleOrNull()
                         if (customerId.isBlank() || subject.trim().length < 2 || value == null || value < 0) onNotice("شناسه مشتری، عنوان و ارزش معتبر لازم است.")
                         else persist("opportunity", JSONObject().put("customerId", customerId.trim()).put("title", subject.trim()).put("stage", "LEAD").put("expectedValue", value))
                     }, modifier = Modifier.fillMaxWidth()) { Text("ثبت فرصت فروش") }
@@ -178,7 +178,7 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                     OutlinedTextField(quantity, { quantity = it }, label = { Text("مقدار") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(price, { price = it }, label = { Text("قیمت واحد خرید") }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
-                        val q = quantity.toDoubleOrNull(); val p = price.toDoubleOrNull()
+                        val q = quantity.localizedDoubleOrNull(); val p = price.localizedDoubleOrNull()
                         if (customerId.isBlank() || productId.isBlank() || q == null || q <= 0 || p == null || p < 0) onNotice("شناسه تأمین‌کننده، محصول، مقدار و قیمت را بررسی کنید.")
                         else persist("purchase_order", JSONObject().put("partyId", customerId.trim()).put("status", "DRAFT").put("lines", JSONArray().put(JSONObject().put("productId", productId.trim()).put("quantity", q).put("unitPrice", p))))
                     }, modifier = Modifier.fillMaxWidth()) { Text("ثبت پیش‌نویس سفارش خرید") }
@@ -189,7 +189,7 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                     OutlinedTextField(productId, { productId = it }, label = { Text("شناسه محصول انبار") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(quantity, { quantity = it }, label = { Text("مقدار برداشت") }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
-                        val q = quantity.toDoubleOrNull()
+                        val q = quantity.localizedDoubleOrNull()
                         if (greenhouseId.isBlank() || cropCycleId.isBlank() || productId.isBlank() || q == null || q <= 0) onNotice("شناسه گلخانه، دوره کشت، محصول و مقدار برداشت را بررسی کنید.")
                         else persist("harvest_batch", JSONObject().put("greenhouseId", greenhouseId.trim()).put("cropCycleId", cropCycleId.trim()).put("productId", productId.trim()).put("warehouseId", "main").put("quantity", q).put("unit", unit))
                     }, modifier = Modifier.fillMaxWidth()) { Text("ثبت برداشت محلی") }
@@ -200,7 +200,7 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                     OutlinedTextField(quantity, { quantity = it }, label = { Text("مقدار") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(price, { price = it }, label = { Text("قیمت واحد") }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
-                        val q = quantity.toDoubleOrNull(); val p = price.toDoubleOrNull()
+                        val q = quantity.localizedDoubleOrNull(); val p = price.localizedDoubleOrNull()
                         if (customerId.isBlank() || productId.isBlank() || q == null || q <= 0 || p == null || p < 0) onNotice("شناسه مشتری، محصول، مقدار و قیمت را بررسی کنید.")
                         else persist("sales_order", JSONObject().put("partyId", customerId.trim()).put("status", "DRAFT").put("lines", JSONArray().put(JSONObject().put("productId", productId.trim()).put("quantity", q).put("unitPrice", p))))
                     }, modifier = Modifier.fillMaxWidth()) { Text("ثبت پیش‌نویس سفارش فروش") }

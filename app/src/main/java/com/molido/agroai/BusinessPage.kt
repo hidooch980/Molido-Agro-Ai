@@ -41,9 +41,9 @@ fun BusinessPage(records: List<BusinessRecordEntity>, onSave: (String, String, S
         OutlinedTextField(description, { description = it }, label = { Text("شرح و جزئیات") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
         OutlinedTextField(amount, { amount = it }, label = { Text("مبلغ یا مقدار (اختیاری)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Button(
-            enabled = title.trim().length >= 2 && (amount.isBlank() || amount.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true),
+            enabled = title.trim().length >= 2 && (amount.isBlank() || amount.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true),
             onClick = {
-                onSave(selectedType, title.trim(), description.trim(), amount.toDoubleOrNull() ?: 0.0)
+                onSave(selectedType, title.trim(), description.trim(), amount.localizedDoubleOrNull() ?: 0.0)
                 title = ""; description = ""; amount = ""
             },
             modifier = Modifier.fillMaxWidth()
