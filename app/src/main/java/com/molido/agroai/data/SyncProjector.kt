@@ -76,7 +76,7 @@ class SyncProjector(private val database: AgroDatabase) {
             else -> database.businessRecordDao().upsert(BusinessRecordEntity(
                 id = entityId,
                 recordType = payload.optString("recordType", entityType),
-                title = payload.optString("title", payload.optString("name", entityId)),
+                title = payload.optString("title", payload.optString("name", payload.optString("subject", entityId))),
                 status = payload.optString("status", "SYNCED"),
                 payloadJson = payload.toString(),
                 createdAtEpochMillis = payload.optLong("createdAtEpochMillis", System.currentTimeMillis())

@@ -117,7 +117,7 @@ fun CrmPanel(
             OutlinedTextField(leadNotes, { leadNotes = it }, label = { Text("یادداشت") }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(enabled = !busy, onClick = {
                 val title = leadTitle.trim()
-                val value = leadValue.trim().toDoubleOrNull()
+                val value = leadValue.trim().localizedDoubleOrNull()
                 when {
                     title.length < 2 -> status = "عنوان سرنخ باید حداقل ۲ نویسه باشد."
                     value == null || !value.isFinite() || value < 0 -> status = "ارزش برآوردی باید عددی صفر یا بزرگ‌تر باشد."
@@ -285,8 +285,8 @@ fun CrmPanel(
                         val greenhouseId = harvestGreenhouseId
                         val cycleId = harvestCycleId
                         val productId = harvestProductId
-                        val quantity = harvestQuantity.trim().toDoubleOrNull()
-                        val price = harvestPrice.trim().toDoubleOrNull()
+                        val quantity = harvestQuantity.trim().localizedDoubleOrNull()
+                        val price = harvestPrice.trim().localizedDoubleOrNull()
                         val unit = products.firstOrNull { it.id == productId }?.unit ?: "kg"
                         when {
                             greenhouseId == null -> status = "گلخانه را انتخاب کنید."

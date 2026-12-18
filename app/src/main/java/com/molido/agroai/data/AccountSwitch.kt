@@ -35,12 +35,11 @@ object AccountSwitch {
     ): Preview = withContext(Dispatchers.IO) {
         val bound = db.appMetadataDao().value(BOUND_ACCOUNT_KEY)
         val active = SessionStore(context).userId()
-        val accountId = active ?: bound
         Preview(
             boundAccountId = bound,
             activeAccountId = active,
             outstandingSyncOperations = db.syncOperationDao().outstandingCount(),
-            pendingBusinessRecords = if (accountId == null) 0 else business.businessDao().countPending(accountId)
+            pendingBusinessRecords = business.businessDao().countUnsynced()
         )
     }
 
@@ -54,6 +53,10 @@ object AccountSwitch {
         workManager.cancelUniqueWork(SYNC_PERIODIC_WORK)
         workManager.cancelUniqueWork(SYNC_IMMEDIATE_WORK)
         workManager.cancelUniqueWork(BUSINESS_OUTBOX_WORK)
+        // The pull cursor belongs to the old account, not to the device.
+        // Reset it before clearing the account so the next account starts at the beginning.
+        check(context.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE)
+            .edit().clear().commit())
         wipe(db.openHelper.writableDatabase)
         wipe(business.openHelper.writableDatabase)
         SessionStore(context).clear()

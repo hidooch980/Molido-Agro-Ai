@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -27,12 +28,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 
-private val Forest = Color(0xFF123C2B)
-private val Leaf = Color(0xFF45A36D)
-private val Panel = Color(0xFF1B2C23)
-private val Muted = Color(0xFFB8C8BE)
+private val Forest = Color(0xFF0D1D18)
+private val Leaf = Color(0xFF65C98B)
+private val Panel = Color(0xFF192F26)
+private val Muted = Color(0xFFB8CEC0)
 
-private enum class Tab(val title: String) { HOME("خانه"), GREENHOUSE("گلخانه"), SENSORS("پایش"), CROP("کشت"), LOG("عملیات"), STOCK("انبار"), MONEY("مالی"), BUSINESS("CRM/ERP") }
+private enum class Tab(val title: String) { HOME("خانه"), GREENHOUSE("گلخانه"), SENSORS("پایش"), CROP("کشت"), LOG("عملیات"), STOCK("انبار"), MONEY("مالی"), SETTINGS("تنظیمات"), BUSINESS("CRM/ERP") }
 
 /**
  * Bumped every time the activity resumes so the session chip re-reads the stored account: a
@@ -91,6 +92,7 @@ private fun AgroApp() {
     val finance by db.financeDao().observeAll().collectAsState(initial = emptyList())
     val balance by db.financeDao().observeBalance().collectAsState(initial = 0.0)
     val businessRecords by db.businessRecordDao().observeAll().collectAsState(initial = emptyList())
+    val businessTombstones by db.syncInboxDao().observeAppliedTombstones().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf(Tab.HOME) }
     // Reading the access token touches the Keystore, which must never happen during composition.
     var accessToken by remember { mutableStateOf<String?>(null) }
@@ -103,25 +105,34 @@ private fun AgroApp() {
     var accountRole by remember { mutableStateOf<AccountRole?>(null) }
 
     Scaffold(containerColor = Forest, bottomBar = {
-        NavigationBar(containerColor = Panel) {
-            Tab.values().forEach { t ->
-                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Text(tabIcon(t)) }, label = { Text(t.title) })
+        Surface(color = Panel, tonalElevation = 4.dp) {
+          Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tab.values().filter { it != Tab.BUSINESS }.forEach { t ->
+                FilterChip(selected = tab == t || (tab == Tab.BUSINESS && t == Tab.SETTINGS), onClick = { tab = t },
+                    label = { Text(t.title) }, leadingIcon = { Text(tabIcon(t)) })
             }
+          }
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
                 Text("مولیدو آگرو", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("مدیریت هوشمند کشاورزی و گلخانه", color = Muted)
+                if (tab != Tab.HOME) {
+                    Text("بخش ${tab.title}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                        color = Leaf, modifier = Modifier.padding(top = 8.dp))
+                }
                 Text(notice, color = Color(0xFF9BE0B1), style = MaterialTheme.typography.bodySmall)
             }
-            UpdateCheckerCard()
-            ServerPanel(context)
-            AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
-                authRevision += 1
-                scope.launch {
-                    currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
-                    boundAccount = db.appMetadataDao().value("bound_account_id")
+            if (tab == Tab.SETTINGS) {
+                UpdateCheckerCard()
+                ServerPanel(context)
+                AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
+                    authRevision += 1
+                    scope.launch {
+                        currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
+                        boundAccount = db.appMetadataDao().value("bound_account_id")
+                    }
                 }
             }
             if (!accountStateLoaded) {
@@ -130,9 +141,16 @@ private fun AgroApp() {
                 PanelCard("اطلاعات این دستگاه به حساب دیگری متصل است. برای مشاهده اطلاعات خصوصی، با همان حساب وارد شوید.")
             } else {
                 SyncInboxPanel(context, db)
-                BackupPanel(context, db)
-                GitHubBackupPanel(db)
+                if (tab == Tab.SETTINGS) {
+                    BackupPanel(context, db)
+                    GitHubBackupPanel(db)
+                }
                 when (tab) {
+                Tab.SETTINGS -> Page {
+                    Heading("تنظیمات برنامه")
+                    Text("مدیریت کسب‌وکار", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = { tab = Tab.BUSINESS }, modifier = Modifier.fillMaxWidth()) { Text("ورود به CRM/ERP") }
+                }
                 Tab.HOME -> {
                     HomePage(greenhouses.size, cycles.count { it.status == "ACTIVE" }, activities.size, stock.size, balance, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                     DiagnosisPanel(context, greenhouses)
@@ -151,7 +169,8 @@ private fun AgroApp() {
                     scope.launch { try { val id = UUID.randomUUID().toString(); val item = InventoryItemEntity(id, n.trim(), cat, q, u, min); val payload = JSONObject().put("id", id).put("name", item.name).put("category", cat).put("quantity", q).put("unit", u).put("minimumQuantity", min).put("updatedAtEpochMillis", item.updatedAtEpochMillis).toString(); db.insertAndEnqueue(context, "inventory_item", id, payload) { db.inventoryDao().insert(item) }; notice = "قلم انبار ثبت شد؛ تغییر در صف همگام‌سازی محلی قرار گرفت." } catch (_: Exception) { notice = "نام قلم انبار باید یکتا باشد." } }
                 }, onUpdate = { item -> scope.launch { try { val payload = JSONObject().put("id", item.id).put("name", item.name).put("category", item.category).put("quantity", item.quantity).put("unit", item.unit).put("minimumQuantity", item.minimumQuantity).put("updatedAtEpochMillis", item.updatedAtEpochMillis).toString(); db.updateAndEnqueue(context, "inventory_item", item.id, payload) { db.inventoryDao().upsert(item) }; notice = "قلم انبار ویرایش شد." } catch (_: Exception) { notice = "ویرایش قلم انبار ناموفق بود." } } }, onDelete = { id -> scope.launch { db.deleteAndEnqueue(context, "inventory_item", id) { db.inventoryDao().deleteById(id) }; notice = "قلم انبار حذف شد." } })
                 Tab.BUSINESS -> {
-                CrmErpPage(currentUser, businessRecords, onLegacySave = { type, title, description, amount ->
+                TextButton(onClick = { tab = Tab.SETTINGS }) { Text("بازگشت به تنظیمات") }
+                CrmErpPage(if (SessionStore(context).isLocalProfile()) null else currentUser, businessRecords, businessTombstones, localProfileId = if (SessionStore(context).isLocalProfile()) currentUser else null, onLegacySave = { type, title, description, amount ->
                     scope.launch { try {
                         val id = UUID.randomUUID().toString()
                         val now = System.currentTimeMillis()
@@ -164,6 +183,7 @@ private fun AgroApp() {
                     } catch (_: Exception) { notice = "ذخیره رکورد ناموفق بود؛ اطلاعات را بررسی کنید." } }
                 }, onNotice = { notice = it })
                 CrmPanel(context, greenhouses, cycles)
+                OrderPanel(context)
                 }
                 Tab.MONEY -> {
                 FinancePage(finance, balance, onSave = { type, cat, amount, desc ->
@@ -664,7 +684,7 @@ private fun AuthPanel(
 
 private const val LOCAL_PROFILE_PREFIX = "local-"
 
-private fun tabIcon(t: Tab) = when (t) { Tab.HOME -> "⌂"; Tab.GREENHOUSE -> "🏡"; Tab.SENSORS -> "🌡"; Tab.CROP -> "🌱"; Tab.LOG -> "☑"; Tab.STOCK -> "▣"; Tab.MONEY -> "◉"; Tab.BUSINESS -> "CRM" }
+private fun tabIcon(t: Tab) = when (t) { Tab.HOME -> "⌂"; Tab.GREENHOUSE -> "🏡"; Tab.SENSORS -> "🌡"; Tab.CROP -> "🌱"; Tab.LOG -> "☑"; Tab.STOCK -> "▣"; Tab.MONEY -> "◉"; Tab.SETTINGS -> "⚙"; Tab.BUSINESS -> "CRM" }
 
 @Composable
 private fun Page(content: @Composable ColumnScope.() -> Unit) {
@@ -696,17 +716,19 @@ private fun Metric(title: String, value: String, modifier: Modifier = Modifier) 
 @Composable
 private fun HomePage(g: Int, c: Int, a: Int, s: Int, balance: Double, versionName: String, versionCode: Int) {
     Page {
-        PanelCard("به مولیدو آگرو خوش آمدید\nاطلاعات مزرعه ابتدا روی دستگاه شما ذخیره می‌شود و بدون اینترنت در دسترس است.")
-        Heading("اطلاعات نسخه")
-        PanelCard("نسخه برنامه: $versionName\nشماره ساخت: $versionCode\nبه‌روزرسانی: بررسی خودکار هنگام بازشدن برنامه؛ نصب نهایی با تأیید شما")
-        Heading("اطلاعات عمومی برنامه")
-        PanelCard("مولیدو آگرو؛ سامانه مدیریت کشاورزی و گلخانه برای محصولات خوراکی و زراعی. دامنه محصولات شامل خیار، گوجه‌فرنگی، بادمجان، انواع فلفل، توت‌فرنگی، سبزیجات و سایر محصولات قابل کشت است. گل‌ها و گیاهان زینتی در دامنه محصول قرار ندارند.")
-        Heading("نمای کلی")
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF285940)), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("فضای کشت شما", color = Color(0xFFBDE9C9), style = MaterialTheme.typography.labelLarge)
+                Text("به مولیدو آگرو خوش آمدید", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("اطلاعات مزرعه ابتدا روی دستگاه ذخیره می‌شود و بدون اینترنت در دسترس است.", color = Color(0xFFE0F2E5), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Heading("نمای کلی مزرعه")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Metric("گلخانه‌ها", g.toString(), Modifier.weight(1f)); Metric("دوره‌های فعال کشت", c.toString(), Modifier.weight(1f)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Metric("سوابق عملیات", a.toString(), Modifier.weight(1f)); Metric("اقلام انبار", s.toString(), Modifier.weight(1f)) }
         Metric("تراز مالی ثبت‌شده (ریال)", balance.asMoney(), Modifier.fillMaxWidth())
-        Heading("امکانات")
-        listOf("مدیریت گلخانه و مساحت", "دوره‌های کشت محصولات خوراکی", "ثبت آبیاری، تغذیه، کنترل آفات و برداشت", "مدیریت انبار نهاده‌ها و حداقل موجودی", "ثبت هزینه‌ها و درآمدها").forEach { PanelCard(it) }
+        Heading("درباره برنامه")
+        PanelCard("مدیریت گلخانه، کشت، عملیات، انبار و امور مالی در یک فضای فارسی.\nنسخه $versionName • ساخت $versionCode")
         Text("تشخیص تصویری و توصیه‌های هوشمند تا زمان اتصال مدل معتبر و آزمون میدانی، فعال محسوب نمی‌شوند.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -718,8 +740,9 @@ private fun GreenhousePage(items: List<GreenhouseEntity>, onSave: (String, Doubl
         Heading("ثبت گلخانه")
         Field("نام گلخانه", name) { name = it }
         Field("مساحت (مترمربع)", area) { area = it }
+        Text("مساحت گلخانه باید بین ۱٬۰۰۰ تا ۵٬۰۰۰ مترمربع باشد.", color = Muted, style = MaterialTheme.typography.bodySmall)
         Field("موقعیت یا توضیحات", location) { location = it }
-        Button(onClick = { onSave(name, area.toDouble(), location); name = ""; area = ""; location = "" }, enabled = name.isNotBlank() && (area.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ذخیره گلخانه") }
+        Button(onClick = { onSave(name, area.localizedDoubleOrNull()!!, location); name = ""; area = ""; location = "" }, enabled = name.isNotBlank() && (area.localizedDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ذخیره گلخانه") }
         Heading("گلخانه‌های ثبت‌شده (${items.size})")
         if (items.isEmpty()) PanelCard("هنوز گلخانه‌ای ثبت نشده است.")
         items.forEach { item ->
@@ -733,7 +756,7 @@ private fun GreenhousePage(items: List<GreenhouseEntity>, onSave: (String, Doubl
                     Field("نام گلخانه", editName) { editName = it }
                     Field("مساحت", editArea) { editArea = it }
                     Field("موقعیت", editLocation) { editLocation = it }
-                    Button(enabled = editName.isNotBlank() && (editArea.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), onClick = { onUpdate(item.copy(name = editName.trim(), areaSquareMeters = editArea.toDouble(), location = editLocation.trim())); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editName.isNotBlank() && (editArea.localizedDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true), onClick = { onUpdate(item.copy(name = editName.trim(), areaSquareMeters = editArea.localizedDoubleOrNull()!!, location = editLocation.trim())); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -760,7 +783,7 @@ private fun CropPage(greenhouses: List<GreenhouseEntity>, cycles: List<CropCycle
         Field("مساحت زیر کشت (مترمربع)", area) { area = it }
         Field("تعداد بوته (اختیاری)", plants) { plants = it }
         Field("یادداشت", notes) { notes = it }
-        Button(onClick = { onSave(greenhouse, crop, area.toDouble(), plants.toIntOrNull(), notes); area = ""; plants = ""; notes = "" }, enabled = greenhouse.isNotBlank() && (area.toDoubleOrNull()?.let { value -> value.isFinite() && value > 0.0 && value <= (greenhouses.firstOrNull { it.id == greenhouse }?.areaSquareMeters ?: 0.0) } == true) && (plants.isBlank() || (plants.toIntOrNull() ?: -1) >= 0), modifier = Modifier.fillMaxWidth()) { Text("ثبت دوره کشت") }
+        Button(onClick = { onSave(greenhouse, crop, area.localizedDoubleOrNull()!!, plants.localizedIntOrNull(), notes); area = ""; plants = ""; notes = "" }, enabled = greenhouse.isNotBlank() && (area.localizedDoubleOrNull()?.let { value -> value.isFinite() && value > 0.0 && value <= (greenhouses.firstOrNull { it.id == greenhouse }?.areaSquareMeters ?: 0.0) } == true) && (plants.isBlank() || (plants.localizedIntOrNull() ?: -1) >= 0), modifier = Modifier.fillMaxWidth()) { Text("ثبت دوره کشت") }
         Heading("دوره‌ها (${cycles.size})")
         if (cycles.isEmpty()) PanelCard("دوره کشتی ثبت نشده است.")
         cycles.forEach { item ->
@@ -773,7 +796,7 @@ private fun CropPage(greenhouses: List<GreenhouseEntity>, cycles: List<CropCycle
                 PanelCard("${CropCatalog.find(item.cropCode)?.persianName ?: item.cropCode} • $gh\n${item.plantedAreaSquareMeters.asMoney()} مترمربع • ${if (item.status == "ACTIVE") "فعال" else item.status}")
                 if (editing) {
                     Field("مساحت زیر کشت", editArea) { editArea = it }; Field("تعداد بوته", editPlants) { editPlants = it }; Field("یادداشت", editNotes) { editNotes = it }
-                    Button(enabled = editArea.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= (greenhouses.firstOrNull { g -> g.id == item.greenhouseId }?.areaSquareMeters ?: 0.0) } == true && (editPlants.isBlank() || (editPlants.toIntOrNull() ?: -1) >= 0), onClick = { onUpdate(item.copy(plantedAreaSquareMeters = editArea.toDouble(), plantCount = editPlants.toIntOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editArea.localizedDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= (greenhouses.firstOrNull { g -> g.id == item.greenhouseId }?.areaSquareMeters ?: 0.0) } == true && (editPlants.isBlank() || (editPlants.localizedIntOrNull() ?: -1) >= 0), onClick = { onUpdate(item.copy(plantedAreaSquareMeters = editArea.localizedDoubleOrNull()!!, plantCount = editPlants.localizedIntOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -804,7 +827,7 @@ private fun ActivityPage(greenhouses: List<GreenhouseEntity>, items: List<FarmAc
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f)) { Field("مقدار", qty) { qty = it } }; Column(Modifier.weight(1f)) { Field("واحد", unit) { unit = it } } }
         Field("هزینه (ریال، اختیاری)", cost) { cost = it }
         Field("یادداشت", notes) { notes = it }
-        Button(onClick = { onSave(greenhouse.ifBlank { null }, null, type, title, qty.toDoubleOrNull(), unit, cost.toDoubleOrNull(), notes); title = ""; qty = ""; cost = ""; notes = "" }, enabled = title.isNotBlank() && (qty.isBlank() || (qty.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (cost.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)), modifier = Modifier.fillMaxWidth()) { Text("ثبت عملیات") }
+        Button(onClick = { onSave(greenhouse.ifBlank { null }, null, type, title, qty.localizedDoubleOrNull(), unit, cost.localizedDoubleOrNull(), notes); title = ""; qty = ""; cost = ""; notes = "" }, enabled = title.isNotBlank() && (qty.isBlank() || (qty.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (cost.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)), modifier = Modifier.fillMaxWidth()) { Text("ثبت عملیات") }
         Heading("سوابق اخیر")
         if (items.isEmpty()) PanelCard("عملیاتی ثبت نشده است.")
         items.forEach { item ->
@@ -818,7 +841,7 @@ private fun ActivityPage(greenhouses: List<GreenhouseEntity>, items: List<FarmAc
                 PanelCard("$label • ${item.title}\n${item.quantity?.let { it.asMoney() + " " + (item.unit ?: "") } ?: "بدون مقدار"}${item.cost?.let { " • هزینه ${it.asMoney()} ریال" } ?: ""}\n${item.notes}")
                 if (editing) {
                     Field("شرح عملیات", editTitle) { editTitle = it }; Field("مقدار", editQuantity) { editQuantity = it }; Field("هزینه", editCost) { editCost = it }; Field("یادداشت", editNotes) { editNotes = it }
-                    Button(enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || editQuantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true) && (editCost.isBlank() || editCost.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true), onClick = { onUpdate(item.copy(title = editTitle.trim(), quantity = editQuantity.toDoubleOrNull(), cost = editCost.toDoubleOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || editQuantity.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true) && (editCost.isBlank() || editCost.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true), onClick = { onUpdate(item.copy(title = editTitle.trim(), quantity = editQuantity.localizedDoubleOrNull(), cost = editCost.localizedDoubleOrNull(), notes = editNotes)); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -834,7 +857,7 @@ private fun StockPage(items: List<InventoryItemEntity>, onSave: (String, String,
         Field("نام قلم", name) { name = it }; Field("دسته‌بندی", category) { category = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Column(Modifier.weight(1f)) { Field("موجودی", quantity) { quantity = it } }; Column(Modifier.weight(1f)) { Field("واحد", unit) { unit = it } } }
         Field("حداقل موجودی هشدار", minimum) { minimum = it }
-        Button(onClick = { onSave(name, category, quantity.toDouble(), unit, minimum.toDoubleOrNull() ?: 0.0); name = ""; quantity = "" }, enabled = name.isNotBlank() && (quantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true) && (minimum.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ثبت قلم انبار") }
+        Button(onClick = { onSave(name, category, quantity.localizedDoubleOrNull()!!, unit, minimum.localizedDoubleOrNull() ?: 0.0); name = ""; quantity = "" }, enabled = name.isNotBlank() && (quantity.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true) && (minimum.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true), modifier = Modifier.fillMaxWidth()) { Text("ثبت قلم انبار") }
         Heading("موجودی (${items.size})")
         if (items.isEmpty()) PanelCard("انبار خالی است.")
         items.forEach { item ->
@@ -847,7 +870,7 @@ private fun StockPage(items: List<InventoryItemEntity>, onSave: (String, String,
                 PanelCard("${item.name} • ${item.quantity.asMoney()} ${item.unit}\n${item.category} • حداقل ${item.minimumQuantity.asMoney()}${if (item.quantity <= item.minimumQuantity) "\nهشدار: موجودی به حداقل رسیده" else ""}")
                 if (editing) {
                     Field("نام قلم", editName) { editName = it }; Field("دسته‌بندی", editCategory) { editCategory = it }; Field("موجودی", editQuantity) { editQuantity = it }; Field("حداقل موجودی", editMinimum) { editMinimum = it }
-                    Button(enabled = editName.isNotBlank() && editQuantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true && editMinimum.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true, onClick = { onUpdate(item.copy(name = editName.trim(), category = editCategory.trim(), quantity = editQuantity.toDouble(), minimumQuantity = editMinimum.toDouble(), updatedAtEpochMillis = System.currentTimeMillis())); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editName.isNotBlank() && editQuantity.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true && editMinimum.localizedDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true, onClick = { onUpdate(item.copy(name = editName.trim(), category = editCategory.trim(), quantity = editQuantity.localizedDoubleOrNull()!!, minimumQuantity = editMinimum.localizedDoubleOrNull()!!, updatedAtEpochMillis = System.currentTimeMillis())); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }
@@ -865,7 +888,7 @@ private fun FinancePage(items: List<FinancialEntryEntity>, balance: Double, onSa
             Button(onClick = { type = "INCOME" }, modifier = Modifier.weight(1f)) { Text(if (type == "INCOME") "✓ درآمد" else "درآمد") }
         }
         Field("دسته‌بندی", category) { category = it }; Field("مبلغ به ریال", amount) { amount = it }; Field("شرح", description) { description = it }
-        Button(onClick = { onSave(type, category, amount.toDouble(), description); amount = ""; description = "" }, enabled = amount.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true, modifier = Modifier.fillMaxWidth()) { Text("ثبت سند مالی") }
+        Button(onClick = { onSave(type, category, amount.localizedDoubleOrNull()!!, description); amount = ""; description = "" }, enabled = amount.localizedDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true, modifier = Modifier.fillMaxWidth()) { Text("ثبت سند مالی") }
         Metric("تراز خالص (ریال)", balance.asMoney(), Modifier.fillMaxWidth())
         Heading("اسناد مالی (${items.size})")
         if (items.isEmpty()) PanelCard("سندی ثبت نشده است.")
@@ -878,7 +901,7 @@ private fun FinancePage(items: List<FinancialEntryEntity>, balance: Double, onSa
                 PanelCard("${if (item.type == "INCOME") "درآمد" else "هزینه"} • ${item.category}\n${item.amount.asMoney()} ریال\n${item.description}")
                 if (editing) {
                     Field("دسته‌بندی", editCategory) { editCategory = it }; Field("مبلغ", editAmount) { editAmount = it }; Field("شرح", editDescription) { editDescription = it }
-                    Button(enabled = editCategory.isNotBlank() && editAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true, onClick = { onUpdate(item.copy(category = editCategory.trim(), amount = editAmount.toDouble(), description = editDescription)); editing = false }) { Text("ذخیره ویرایش") }
+                    Button(enabled = editCategory.isNotBlank() && editAmount.localizedDoubleOrNull()?.let { it.isFinite() && it > 0 } == true, onClick = { onUpdate(item.copy(category = editCategory.trim(), amount = editAmount.localizedDoubleOrNull()!!, description = editDescription)); editing = false }) { Text("ذخیره ویرایش") }
                 }
                 Row { TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن ویرایش" else "ویرایش") }; TextButton(onClick = { onDelete(item.id) }) { Text("حذف") } }
             }

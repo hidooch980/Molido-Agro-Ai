@@ -275,7 +275,7 @@ class Credentials(BaseModel):
     password: str = Field(min_length=12,max_length=256)
 class Operation(BaseModel):
     idempotencyKey: str = Field(min_length=1,max_length=200)
-    entityType: Literal["greenhouse", "crop_cycle", "farm_activity", "inventory_item", "financial_entry", "customer", "supplier", "product", "sales_order", "purchase_order", "inventory_movement", "crm_activity", "crm_lead", "crm_followup", "support_ticket", "inventory_reservation", "harvest", "harvest_batch", "journal_entry", "settlement"]
+    entityType: Literal["greenhouse", "crop_cycle", "farm_activity", "inventory_item", "financial_entry", "customer", "supplier", "product", "opportunity", "sales_order", "purchase_order", "inventory_movement", "crm_activity", "crm_lead", "crm_followup", "support_ticket", "inventory_reservation", "harvest", "harvest_batch", "journal_entry", "settlement"]
     entityId: str = Field(min_length=1,max_length=200)
     operation: str = Field(pattern=r"^(CREATE|UPDATE|DELETE)$")
     payload: dict[str,Any] = Field(default_factory=dict)
@@ -519,16 +519,46 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                         "reason": "Idempotency key reused with a different request",
                     })
                 else:
-                    results.append(json.loads(old["result"]))
+                    previous = json.loads(old["result"])
+                    if (previous.get("status") == "applied" and
+                        previous.get("projectionStatus") in {"failed", "skipped_missing_customer", "skipped_duplicate_sku", "skipped_missing_party", "skipped_missing_product"}):
+                        current_record = c.execute("SELECT payload,version,updated_at,deleted FROM records WHERE user_id=? AND entity_type=? AND entity_id=?", (uid,op.entityType,op.entityId)).fetchone()
+                        # Never project an old replay over a newer version or tombstone.
+                        if current_record and current_record["version"] == previous.get("serverVersion"):
+                            try:
+                                previous["projectionStatus"] = materialize_record(c, uid, op.entityType, op.entityId,
+                                    current_record["payload"], decrypt_payload(current_record["payload"]),
+                                    current_record["updated_at"], bool(current_record["deleted"]))
+                                c.execute("UPDATE operations SET result=? WHERE user_id=? AND idempotency_key=?",
+                                          (json.dumps(previous), uid, op.idempotencyKey))
+                            except Exception as exc:
+                                print(json.dumps({"event":"sync_bridge_retry_failed","entityType":op.entityType,
+                                                  "entityId":op.entityId,"error":type(exc).__name__}), flush=True)
+                    results.append(previous)
                 continue
             current=c.execute("SELECT version FROM records WHERE user_id=? AND entity_type=? AND entity_id=?",(uid,op.entityType,op.entityId)).fetchone()
             version=current["version"] if current else 0
-            if version != op.baseVersion:
+            order_exists = False
+            if op.entityType in {"sales_order", "purchase_order"} and op.operation != "CREATE":
+                has_orders = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='business_orders'").fetchone()
+                order_exists = bool(has_orders and c.execute("SELECT 1 FROM business_orders WHERE user_id=? AND order_id=?",(uid,op.entityId)).fetchone())
+            if order_exists:
+                result={"idempotencyKey":op.idempotencyKey,"status":"conflict","serverVersion":version,"reason":"Order changes require the domain workflow"}
+                metric("sync_push_conflict")
+            elif version != op.baseVersion:
                 result={"idempotencyKey":op.idempotencyKey,"status":"conflict","serverVersion":version}
                 metric("sync_push_conflict")
             else:
                 next_version=version+1
-                payload=encrypt_payload(op.payload)
+                effective_payload = op.payload
+                if op.entityType == "support_ticket" and op.operation != "DELETE":
+                    # The domain API owns ticket status; an offline edit must not
+                    # overwrite it with an older status in its cached payload.
+                    has_table = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_tickets'").fetchone()
+                    ticket = c.execute("SELECT status FROM crm_tickets WHERE user_id=? AND ticket_id=?",(uid,op.entityId)).fetchone() if has_table else None
+                    if ticket:
+                        effective_payload = {**op.payload, "status": ticket["status"]}
+                payload=encrypt_payload(effective_payload)
                 updated_at = int(time.time() * 1000)
                 deleted = 1 if op.operation == "DELETE" else 0
                 c.execute("INSERT INTO records VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,entity_type,entity_id) DO UPDATE SET payload=excluded.payload,version=excluded.version,updated_at=excluded.updated_at,deleted=excluded.deleted",(uid,op.entityType,op.entityId,payload,next_version,updated_at,deleted))
@@ -536,12 +566,15 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                 result={"idempotencyKey":op.idempotencyKey,"status":"applied","serverVersion":next_version}
                 metric("sync_push_applied")
                 try:
-                    bridge_status = materialize_record(c, uid, op.entityType, op.entityId, payload, op.payload, updated_at, bool(deleted))
+                    bridge_status = materialize_record(c, uid, op.entityType, op.entityId, payload, effective_payload, updated_at, bool(deleted))
+                    if bridge_status != "ignored":
+                        result["projectionStatus"] = bridge_status
                     if bridge_status.startswith("skipped"):
                         print(json.dumps({"event":"sync_bridge_skipped","entityType":op.entityType,
                                           "entityId":op.entityId,"reason":bridge_status}, ensure_ascii=False), flush=True)
                 except Exception as exc:
                     # The bridge must never break the sync contract; report and continue.
+                    result["projectionStatus"] = "failed"
                     print(json.dumps({"event":"sync_bridge_failed","entityType":op.entityType,
                                       "entityId":op.entityId,"error":type(exc).__name__}, ensure_ascii=False), flush=True)
             c.execute("INSERT INTO operations(user_id,idempotency_key,result,created_at,request_hash) VALUES(?,?,?,?,?)",(uid,op.idempotencyKey,json.dumps(result),int(time.time()),request_hash))

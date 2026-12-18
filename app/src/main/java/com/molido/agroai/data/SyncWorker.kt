@@ -34,6 +34,9 @@ object SyncScheduler {
     }
 }
 
+internal fun syncCursorKey(base: String, accountId: String): String =
+    "remote_cursor:$base:$accountId"
+
 class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val base = ServerConfig.baseUrl(applicationContext)
@@ -51,7 +54,9 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 rounds += 1
             }
             pullRemoteChanges(base, token, db)
-            Result.success()
+            // A bounded run must not leave immediately sendable operations waiting
+            // for the next periodic sync when more than five batches are queued.
+            if (dao.due(limit = 1).isNotEmpty()) Result.retry() else Result.success()
         } catch (e: java.io.IOException) {
             dueRetry(dao, e)
             Result.retry()
@@ -148,7 +153,12 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     private suspend fun pullRemoteChanges(base: String, token: String, db: AgroDatabase) {
         val prefs = applicationContext.getSharedPreferences("molido_sync_state", Context.MODE_PRIVATE)
-        val startCursor = prefs.getLong("remote_cursor", 0L)
+        // A cursor from a different account must never skip this account's history.
+        val accountId = SessionStore(applicationContext).userId() ?: return
+        // The same account identifier may exist on more than one server.
+        // A cursor obtained from one server must not skip history on another.
+        val cursorKey = syncCursorKey(base, accountId)
+        val startCursor = prefs.getLong(cursorKey, 0L)
         var newestCursor = startCursor
         val inbox = db.syncInboxDao()
         val outbox = db.syncOperationDao()
@@ -207,7 +217,7 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (newestCursor == pageStartCursor) break
         }
         if (newestCursor != startCursor) {
-            check(prefs.edit().putLong("remote_cursor", newestCursor).commit())
+            check(prefs.edit().putLong(cursorKey, newestCursor).commit())
         }
     }
 

@@ -13,6 +13,10 @@ object SyncRetryPolicy {
     }
 }
 
+/** Local queued edits follow their predecessor even before that predecessor reaches the server. */
+internal fun nextQueuedBaseVersion(serverVersion: Int, pendingBaseVersion: Int?): Int =
+    if (pendingBaseVersion == null) serverVersion else maxOf(serverVersion, Math.addExact(pendingBaseVersion, 1))
+
 class SyncOutboxRepository(private val dao: SyncOperationDao) {
     suspend fun enqueue(
         context: Context,
@@ -94,7 +98,8 @@ suspend fun AgroDatabase.updateAndEnqueue(
     require(entityId.isNotBlank() && payloadJson.length <= 1_000_000)
     withTransaction {
         updateLocal()
-        val base = syncInboxDao().latest(entityType, entityId)?.serverVersion ?: 0
+        val latest = syncInboxDao().latest(entityType, entityId)?.serverVersion ?: 0
+        val base = nextQueuedBaseVersion(latest, syncOperationDao().pendingForEntity(entityType, entityId)?.baseVersion)
         val now = System.currentTimeMillis()
         syncOperationDao().enqueue(SyncOperationEntity(
             id = UUID.randomUUID().toString(),
@@ -116,7 +121,8 @@ suspend fun AgroDatabase.deleteAndEnqueue(
 ) {
     require(entityType.matches(Regex("[a-z_]{1,40}")) && entityId.isNotBlank())
     withTransaction {
-        val base = syncInboxDao().latest(entityType, entityId)?.serverVersion ?: 0
+        val latest = syncInboxDao().latest(entityType, entityId)?.serverVersion ?: 0
+        val base = nextQueuedBaseVersion(latest, syncOperationDao().pendingForEntity(entityType, entityId)?.baseVersion)
         deleteLocal()
         val now = System.currentTimeMillis()
         syncOperationDao().enqueue(SyncOperationEntity(

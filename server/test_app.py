@@ -35,6 +35,31 @@ def test_idempotency_and_conflict(tmp_path, monkeypatch):
     stale={**op,"idempotencyKey":"stale-key","payload":{"quantity":2},"baseVersion":0}
     assert c.post("/v1/sync/push",json={"operations":[stale]},headers=h).json()["results"][0]["status"]=="conflict"
 
+def test_two_sessions_exchange_business_changes_and_detect_stale_updates(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "DB_PATH", tmp_path / "two-devices.sqlite3")
+    app.init_db()
+    client = TestClient(app.app)
+    credentials = {"username": "two_device_account", "password": "strong-password-123"}
+    first = client.post("/v1/auth/register", json=credentials)
+    second = client.post("/v1/auth/login", json=credentials)
+    assert first.status_code == second.status_code == 200
+    a = {"Authorization": "Bearer " + first.json()["accessToken"]}
+    b = {"Authorization": "Bearer " + second.json()["accessToken"]}
+    create = {"idempotencyKey": "device-a-create", "entityType": "customer", "entityId": "customer-1",
+              "operation": "CREATE", "payload": {"name": "First"}, "baseVersion": 0}
+    assert client.post("/v1/sync/push", headers=a, json={"operations": [create]}).json()["results"][0]["status"] == "applied"
+    received = client.post("/v1/sync/pull", headers=b, json={"cursor": 0}).json()
+    assert received["changes"][0]["payload"]["name"] == "First"
+    update = {**create, "idempotencyKey": "device-b-update", "operation": "UPDATE",
+              "payload": {"name": "Second"}, "baseVersion": 1}
+    assert client.post("/v1/sync/push", headers=b, json={"operations": [update]}).json()["results"][0]["serverVersion"] == 2
+    stale = {**update, "idempotencyKey": "device-a-stale", "payload": {"name": "Stale"}}
+    assert client.post("/v1/sync/push", headers=a, json={"operations": [stale]}).json()["results"][0]["status"] == "conflict"
+    changes = client.post("/v1/sync/pull", headers=a, json={"cursor": received["cursor"]}).json()["changes"]
+    assert len(changes) == 1 and changes[0]["payload"]["name"] == "Second"
+    assert client.get("/v1/crm/customers", headers=a).json()["items"][0]["name"] == "Second"
+
+
 def test_harvest_sync_accepts_current_and_legacy_entity_types(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "DB_PATH", tmp_path / "harvest-sync.sqlite3")
     app.init_db()

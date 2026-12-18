@@ -207,8 +207,11 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
     def create_opportunity(body: OpportunityInput, authorization: str | None = Header(default=None)):
         user=uid(authorization); now=int(time.time()*1000); ident=uuid.uuid4().hex
         with db() as c:
-            init(c); require_party(c,user,body.customerId)
+            init(c); c.execute("BEGIN IMMEDIATE"); require_party(c,user,body.customerId)
             c.execute("INSERT INTO crm_opportunities VALUES(?,?,?,?,?,?,?,?)",(user,ident,body.customerId,body.title,body.stage,body.expectedValue,encrypt_payload(body.model_dump()),now))
+            payload=encrypt_payload({**body.model_dump(),"id":ident})
+            c.execute("INSERT INTO records VALUES(?,?,?,?,?,?,0)",(user,"opportunity",ident,payload,1,now))
+            c.execute("INSERT INTO change_log(user_id,entity_type,entity_id,payload,version,updated_at,deleted) VALUES(?,?,?,?,?,?,0)",(user,"opportunity",ident,payload,1,now))
         return {"id":ident,"createdAtEpochMillis":now,**body.model_dump()}
 
     @app.get("/v1/crm/opportunities")
@@ -222,8 +225,11 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
     def create_ticket(body: TicketInput, authorization: str | None = Header(default=None)):
         user=uid(authorization); now=int(time.time()*1000); ident=uuid.uuid4().hex
         with db() as c:
-            init(c); require_party(c,user,body.customerId)
+            init(c); c.execute("BEGIN IMMEDIATE"); require_party(c,user,body.customerId)
             c.execute("INSERT INTO crm_tickets VALUES(?,?,?,?,?,?,?,?,?)",(user,ident,body.customerId,body.subject,body.priority,"OPEN",encrypt_payload(body.model_dump()),now,now))
+            payload=encrypt_payload({**body.model_dump(),"id":ident,"status":"OPEN"})
+            c.execute("INSERT INTO records VALUES(?,?,?,?,?,?,0)",(user,"support_ticket",ident,payload,1,now))
+            c.execute("INSERT INTO change_log(user_id,entity_type,entity_id,payload,version,updated_at,deleted) VALUES(?,?,?,?,?,?,0)",(user,"support_ticket",ident,payload,1,now))
         return {"id":ident,"status":"OPEN","createdAtEpochMillis":now,**body.model_dump()}
 
     @app.patch("/v1/crm/tickets/{ticket_id}")
@@ -237,17 +243,27 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
     def set_ticket_status(ticket_id: str, status: str, authorization: str | None):
         user=uid(authorization); now=int(time.time()*1000)
         with db() as c:
-            init(c); cur=c.execute("UPDATE crm_tickets SET status=?,updated_at=? WHERE user_id=? AND ticket_id=?",(status,now,user,ticket_id))
+            init(c); c.execute("BEGIN IMMEDIATE")
+            cur=c.execute("UPDATE crm_tickets SET status=?,updated_at=? WHERE user_id=? AND ticket_id=?",(status,now,user,ticket_id))
             if cur.rowcount != 1: raise HTTPException(404,"Ticket not found")
             row=c.execute("SELECT payload FROM crm_tickets WHERE user_id=? AND ticket_id=?",(user,ticket_id)).fetchone()
-        return {"id":ticket_id,"status":status,"updatedAtEpochMillis":now,**decrypt_payload(row["payload"])}
+            # A ticket originating from sync has a versioned record shared with phones.
+            # Publish the status in the same transaction so other devices can pull it.
+            record=c.execute("SELECT payload,version,deleted FROM records WHERE user_id=? AND entity_type='support_ticket' AND entity_id=?",(user,ticket_id)).fetchone()
+            if record and not record["deleted"]:
+                payload=decrypt_payload(record["payload"])
+                payload["status"]=status
+                encrypted=encrypt_payload(payload); version=record["version"]+1
+                c.execute("UPDATE records SET payload=?,version=?,updated_at=? WHERE user_id=? AND entity_type='support_ticket' AND entity_id=?",(encrypted,version,now,user,ticket_id))
+                c.execute("INSERT INTO change_log(user_id,entity_type,entity_id,payload,version,updated_at,deleted) VALUES(?,?,?,?,?,?,0)",(user,"support_ticket",ticket_id,encrypted,version,now))
+        return {**decrypt_payload(row["payload"]),"id":ticket_id,"status":status,"updatedAtEpochMillis":now}
 
     @app.get("/v1/crm/tickets")
     def list_tickets(authorization: str | None = Header(default=None)):
         user=uid(authorization)
         with db() as c:
             init(c); rows=c.execute("SELECT ticket_id,payload,status,priority,updated_at FROM crm_tickets WHERE user_id=? ORDER BY updated_at DESC LIMIT 500",(user,)).fetchall()
-        return {"items":[{"id":r["ticket_id"],"status":r["status"],"priority":r["priority"],"updatedAtEpochMillis":r["updated_at"],**decrypt_payload(r["payload"])} for r in rows]}
+        return {"items":[{**decrypt_payload(r["payload"]),"id":r["ticket_id"],"status":r["status"],"priority":r["priority"],"updatedAtEpochMillis":r["updated_at"]} for r in rows]}
 
     @app.post("/v1/erp/orders/{order_id}/transition")
     def transition_order(order_id: str, body: OrderTransitionInput, authorization: str | None = Header(default=None)):
@@ -341,6 +357,13 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
                 _post_order_journal(c,user,order_id,order["total"],"PURCHASE",now,encrypt_payload)
             result={"id":order_id,"status":state,"action":action,"idempotencyKey":body.idempotencyKey}
             c.execute("UPDATE business_orders SET status=? WHERE user_id=? AND order_id=?",(state,user,order_id))
+            entity_type="sales_order" if order["order_type"]=="SALES" else "purchase_order"
+            record=c.execute("SELECT payload,version,deleted FROM records WHERE user_id=? AND entity_type=? AND entity_id=?",(user,entity_type,order_id)).fetchone()
+            if record and not record["deleted"]:
+                sync_payload=decrypt_payload(record["payload"]); sync_payload["status"]=state
+                encrypted=encrypt_payload(sync_payload); version=record["version"]+1
+                c.execute("UPDATE records SET payload=?,version=?,updated_at=? WHERE user_id=? AND entity_type=? AND entity_id=?",(encrypted,version,now,user,entity_type,order_id))
+                c.execute("INSERT INTO change_log(user_id,entity_type,entity_id,payload,version,updated_at,deleted) VALUES(?,?,?,?,?,?,0)",(user,entity_type,order_id,encrypted,version,now))
             c.execute("INSERT INTO business_transition_keys VALUES(?,?,?,?)",(user,body.idempotencyKey,json.dumps(result),now))
         return result
 
@@ -407,6 +430,9 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
             for entity_type,entity_id in (("greenhouse",body.greenhouseId),("crop_cycle",body.cropCycleId)):
                 if not c.execute("SELECT 1 FROM records WHERE user_id=? AND entity_type=? AND entity_id=? AND deleted=0",(user,entity_type,entity_id)).fetchone():
                     raise HTTPException(404,f"{entity_type} not found in this account")
+            cycle=c.execute("SELECT payload FROM records WHERE user_id=? AND entity_type='crop_cycle' AND entity_id=? AND deleted=0",(user,body.cropCycleId)).fetchone()
+            if decrypt_payload(cycle["payload"]).get("greenhouseId") != body.greenhouseId:
+                raise HTTPException(409,"Crop cycle does not belong to the supplied greenhouse")
             if not c.execute("SELECT 1 FROM business_products WHERE user_id=? AND product_id=?",(user,body.productId)).fetchone():
                 raise HTTPException(404,"Product not found in this account")
             payload=body.model_dump()
