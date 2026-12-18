@@ -15,6 +15,9 @@ class LocalizedNumbersTest {
     @Test fun rejectsInvalidAndFractionalIntegerInput() {
         assertNull("۱۲٫۵".localizedIntOrNull())
         assertNull("۱۲abc".localizedDoubleOrNull())
+        assertNull("NaN".localizedDoubleOrNull())
+        assertNull("Infinity".localizedDoubleOrNull())
+        assertNull("1e999".localizedDoubleOrNull())
         assertNull("۲۱۴۷۴۸۳۶۴۸".localizedIntOrNull())
     }
 }

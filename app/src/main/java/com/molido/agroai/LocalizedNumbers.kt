@@ -2,7 +2,7 @@ package com.molido.agroai
 
 import com.molido.agroai.domain.ManualReadingValidation
 
-internal fun String.localizedDoubleOrNull(): Double? = ManualReadingValidation.number(this)
+internal fun String.localizedDoubleOrNull(): Double? = ManualReadingValidation.number(this)?.takeIf { it.isFinite() }
 
 internal fun String.localizedIntOrNull(): Int? = trim().map { character ->
     when (character) {
