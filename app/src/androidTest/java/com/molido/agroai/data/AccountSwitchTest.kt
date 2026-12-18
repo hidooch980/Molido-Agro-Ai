@@ -92,7 +92,7 @@ class AccountSwitchTest {
         dao.put(BusinessLocalRecord(id = "other", accountId = ACCOUNT_B,
             entityType = "customer", entityId = "other", encryptedPayload = "cipher", syncState = "CONFLICT"))
         val preview = AccountSwitch.preview(context, db, business)
-        assertEquals(3, preview.pendingBusinessRecords)
+        assertEquals(4, preview.pendingBusinessRecords)
         assertTrue(preview.hasUnsyncedWork)
     }
 

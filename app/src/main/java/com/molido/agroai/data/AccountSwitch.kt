@@ -35,12 +35,11 @@ object AccountSwitch {
     ): Preview = withContext(Dispatchers.IO) {
         val bound = db.appMetadataDao().value(BOUND_ACCOUNT_KEY)
         val active = SessionStore(context).userId()
-        val accountId = active ?: bound
         Preview(
             boundAccountId = bound,
             activeAccountId = active,
             outstandingSyncOperations = db.syncOperationDao().outstandingCount(),
-            pendingBusinessRecords = if (accountId == null) 0 else business.businessDao().countUnsynced(accountId)
+            pendingBusinessRecords = business.businessDao().countUnsynced()
         )
     }
 
