@@ -41,10 +41,13 @@ interface BusinessLocalDao {
     @Query("UPDATE business_local_records SET syncState = :state WHERE id = :id")
     suspend fun setState(id: String, state: String)
 
-    @Query("SELECT COUNT(*) FROM business_local_records WHERE accountId = :accountId AND syncState = 'PENDING'")
+    @Query("UPDATE business_local_records SET syncState = 'PENDING' WHERE accountId = :accountId AND syncState = 'WAITING_DEPENDENCY'")
+    suspend fun retryWaitingDependencies(accountId: String): Int
+
+    @Query("SELECT COUNT(*) FROM business_local_records WHERE accountId = :accountId AND syncState IN ('PENDING', 'WAITING_DEPENDENCY')")
     fun pendingCount(accountId: String): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM business_local_records WHERE accountId = :accountId AND syncState = 'PENDING'")
+    @Query("SELECT COUNT(*) FROM business_local_records WHERE accountId = :accountId AND syncState IN ('PENDING', 'WAITING_DEPENDENCY')")
     suspend fun countPending(accountId: String): Int
 }
 

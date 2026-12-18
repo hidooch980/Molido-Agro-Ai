@@ -57,7 +57,12 @@ class BusinessOutboxWorker(context: Context, params: WorkerParameters) : Corouti
                         val projection = result.optString("projectionStatus")
                         // The generic sync record can be durable while its CRM/ERP
                         // projection fails, so do not present that as fully synced.
-                        dao.setState(record.id, if (projection == "failed" || projection.startsWith("skipped")) "CONFLICT" else "SYNCED")
+                        val state = when (projection) {
+                            "skipped_missing_customer", "skipped_missing_party", "skipped_missing_product" -> "WAITING_DEPENDENCY"
+                            "failed" -> "CONFLICT"
+                            else -> if (projection.startsWith("skipped")) "CONFLICT" else "SYNCED"
+                        }
+                        dao.setState(record.id, state)
                     }
                     "conflict" -> dao.setState(record.id, "CONFLICT")
                     else -> return Result.retry()
@@ -66,7 +71,9 @@ class BusinessOutboxWorker(context: Context, params: WorkerParameters) : Corouti
             // A run reads at most 50 rows. Ask WorkManager for another run when
             // more remain, otherwise rows beyond the first page can stay queued
             // forever if no new record is created to schedule another worker.
-            if (dao.pending(accountId, 1).isNotEmpty()) Result.retry() else Result.success()
+            if (dao.pending(accountId, 1).isNotEmpty()) Result.retry()
+            else if (dao.retryWaitingDependencies(accountId) > 0) Result.retry()
+            else Result.success()
         } catch (_: SecurityException) {
             SessionStore(applicationContext).clear()
             Result.failure()

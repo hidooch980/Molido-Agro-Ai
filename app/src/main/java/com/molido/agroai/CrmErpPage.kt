@@ -220,7 +220,7 @@ fun CrmErpPage(accountId: String?, legacyRecords: List<com.molido.agroai.data.Bu
                         Text(businessKinds.firstOrNull { it.first == record.entityType.uppercase() }?.second ?: when (record.entityType) { "harvest_batch" -> "برداشت"; "support_ticket" -> "درخواست پشتیبانی"; else -> record.entityType }, fontWeight = FontWeight.SemiBold)
                         Text(data?.optString("name").takeUnless { it.isNullOrBlank() } ?: data?.optString("title").takeUnless { it.isNullOrBlank() } ?: data?.optString("subject").takeUnless { it.isNullOrBlank() } ?: record.entityId)
                         Text("شناسه: " + record.entityId, style = MaterialTheme.typography.labelSmall)
-                        Text("وضعیت همگام‌سازی: " + if (record.accountId == localProfileId) "فقط روی این دستگاه" else when (record.syncState) { "SYNCED" -> "ارسال‌شده"; "CONFLICT" -> "نیازمند بررسی تعارض"; "LOCAL_ONLY" -> "فقط روی این دستگاه"; else -> "در صف ارسال" }, style = MaterialTheme.typography.labelSmall)
+                        Text("وضعیت همگام‌سازی: " + if (record.accountId == localProfileId) "فقط روی این دستگاه" else when (record.syncState) { "SYNCED" -> "ارسال‌شده"; "CONFLICT" -> "نیازمند بررسی تعارض"; "WAITING_DEPENDENCY" -> "در انتظار همگام‌سازی اطلاعات وابسته"; "LOCAL_ONLY" -> "فقط روی این دستگاه"; else -> "در صف ارسال" }, style = MaterialTheme.typography.labelSmall)
                         if (record.syncState == "CONFLICT" && record.accountId == accountId) {
                             TextButton(onClick = {
                                 scope.launch {
