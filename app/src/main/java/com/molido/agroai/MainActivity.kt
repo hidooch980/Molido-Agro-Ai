@@ -528,7 +528,7 @@ private fun AgroApp() {
                             }
                             FinanceSubTab.CUSTOMERS -> {
                                 CrmErpPage(
-                                    accountId = currentUser,
+                                    accountId = currentUser?.takeUnless { it.startsWith(LOCAL_PROFILE_PREFIX) },
                                     legacyRecords = businessRecords,
                                     onLegacySave = { type, title, description, amount ->
                                         scope.launch {
