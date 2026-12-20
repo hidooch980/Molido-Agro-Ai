@@ -40,7 +40,7 @@ class GreenhouseWeatherTest {
         val frostAlerts = GreenhouseWeatherEngine.computeAlerts(frostByDaily)
         assertEquals(1, frostAlerts.size)
         assertEquals(WeatherAlertKind.FROST, frostAlerts[0].kind)
-        assertEquals("هشدار سرمازدگی", frostAlerts[0].title)
+        assertTrue(frostAlerts[0].title.contains("سرمازدگی"))
 
         val heatAndWind = mild.copy(
             temperatureC = 39.5,
@@ -48,9 +48,10 @@ class GreenhouseWeatherTest {
             daily = listOf(DailyForecast("2026-12-20", 0, 24.0, 41.0, 0)),
         )
         val combined = GreenhouseWeatherEngine.computeAlerts(heatAndWind)
-        assertEquals(2, combined.size)
-        assertTrue(combined.any { it.kind == WeatherAlertKind.EXTREME_HEAT && it.title.contains("هشدار گرمای شدید") })
-        assertTrue(combined.any { it.kind == WeatherAlertKind.HIGH_WIND && it.title.contains("هشدار باد شدید") })
+        assertEquals(3, combined.size)
+        assertTrue(combined.any { it.kind == WeatherAlertKind.EXTREME_HEAT && it.title.contains("گرمای شدید") })
+        assertTrue(combined.any { it.kind == WeatherAlertKind.IRRIGATION_HIGH && it.title.contains("آبیاری") })
+        assertTrue(combined.any { it.kind == WeatherAlertKind.HIGH_WIND && it.title.contains("باد شدید") })
     }
 
     @Test
