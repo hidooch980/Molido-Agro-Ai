@@ -290,6 +290,15 @@ fun AgroField(
     label: String,
     value: String,
     onChange: (String) -> Unit,
+) {
+    AgroField(label = label, value = value, onChange = onChange, modifier = Modifier, singleLine = true)
+}
+
+@Composable
+fun AgroField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
 ) {

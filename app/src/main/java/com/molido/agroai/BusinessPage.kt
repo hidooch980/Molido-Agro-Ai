@@ -28,7 +28,7 @@ fun BusinessPage(records: List<BusinessRecordEntity>, onSave: (String, String, S
     var amountText by remember { mutableStateOf("0") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Text("مدیریت یکپارچه CRM و ERP", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AgroOnSurface)
+        Text("سوابق عمومی فروش و کسب‌وکار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AgroOnSurface)
         Text("ثبت آفلاین مشتری، سفارش، فاکتور و تأمین‌کننده با صف همگام‌سازی امن", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             recordTypes.forEach { (code, label) ->

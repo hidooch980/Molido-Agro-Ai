@@ -22,6 +22,8 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("مولیدو آگرو").assertIsDisplayed()
         composeRule.onNodeWithText("خانه").assertIsDisplayed()
         composeRule.onNodeWithText("گلخانه").assertIsDisplayed()
+        composeRule.onNodeWithText("کشت").assertIsDisplayed()
+        composeRule.onNodeWithText("مالی و فروش").assertIsDisplayed()
         composeRule.onNodeWithText("مدیریت هوشمند کشاورزی و گلخانه").assertIsDisplayed()
     }
 
@@ -33,8 +35,19 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun crmErpWorkspaceIsAvailableInPersianNavigation() {
-        composeRule.onNodeWithText("CRM/ERP").performClick()
+    fun fourTabNavigationAndQuickActionsWork() {
+        composeRule.onNodeWithText("وضعیت کلی مزرعه").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ثبت سریع").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ثبت هزینه / درآمد").performScrollTo().performClick()
+        composeRule.onNodeWithText("ثبت درآمد یا هزینه").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("انبار نهاده").performClick()
+        composeRule.onNodeWithText("موجودی انبار نهاده").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun customersAndSalesWorkspaceIsAvailableInPersianNavigation() {
+        composeRule.onNodeWithText("مالی و فروش").performClick()
+        composeRule.onNodeWithText("مشتریان و فروش").performClick()
         composeRule.onNodeWithText("مدیریت مشتری و کسب‌وکار").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("حالت محلی بدون حساب فعال است", substring = true)
             .performScrollTo().assertIsDisplayed()
@@ -42,17 +55,13 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun crmErpSavesEncryptedCustomerLocallyWithoutAccount() {
-        composeRule.onNodeWithText("CRM/ERP").performClick()
+    fun customersWorkspaceSavesEncryptedCustomerLocallyWithoutAccount() {
+        composeRule.onNodeWithText("مالی و فروش").performClick()
+        composeRule.onNodeWithText("مشتریان و فروش").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("نام مشتری").performScrollTo().performTextInput("مشتری محلی آزمایشی")
-        // A dropped keystroke would otherwise surface only as a timeout; catch it at the source.
         composeRule.onNodeWithText("مشتری محلی آزمایشی").assertExists()
         composeRule.onNodeWithText("ثبت مشتری").performScrollTo().performClick()
-        // The save runs on a background dispatcher, the Keystore hands out the AES key on first use
-        // and the record list reflows when the row lands. A cold software-rendered emulator can spend
-        // most of a minute on that first write, so wait for any outcome instead of racing one frame:
-        // a refusal or a validation message is a real answer and gets reported with the screen below.
         val saved = "اطلاعات رمزگذاری‌شده فقط روی این دستگاه ذخیره شد"
         val outcomes = listOf(saved, "ذخیره اطلاعات ناموفق بود", "نام مشتری را وارد کنید.")
         fun noticeVisible(text: String) =
@@ -66,22 +75,11 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun fiveTabNavigationAndQuickActionsWork() {
-        composeRule.onNodeWithText("کشت").assertIsDisplayed()
-        composeRule.onNodeWithText("مالی").assertIsDisplayed()
-        composeRule.onNodeWithText("وضعیت کلی مزرعه").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("ثبت سریع").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("ثبت هزینه / درآمد").performScrollTo().performClick()
-        composeRule.onNodeWithText("ثبت درآمد یا هزینه").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("انبار نهاده").performClick()
-        composeRule.onNodeWithText("موجودی انبار نهاده").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
     fun legacyBusinessRecordsRemainReachable() {
-        composeRule.onNodeWithText("CRM/ERP").performClick()
+        composeRule.onNodeWithText("مالی و فروش").performClick()
+        composeRule.onNodeWithText("مشتریان و فروش").performClick()
         composeRule.onNodeWithText("سوابق عمومی قدیمی").performScrollTo().performClick()
-        composeRule.onNodeWithText("مدیریت یکپارچه CRM و ERP").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("سوابق عمومی فروش و کسب‌وکار").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ذخیره محلی و افزودن به صف همگام‌سازی")
             .performScrollTo().assertIsDisplayed()
     }

@@ -111,7 +111,7 @@ fun CrmErpPage(
             OutlinedButton(
                 onClick = { showLegacyRecords = false },
                 shape = RoundedCornerShape(12.dp),
-            ) { Text("بازگشت به CRM/ERP") }
+            ) { Text("بازگشت به مشتریان و فروش") }
             BusinessPage(legacyRecords, onLegacySave)
         }
     } else {

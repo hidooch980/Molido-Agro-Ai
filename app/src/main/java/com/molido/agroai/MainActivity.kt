@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.BusinessCenter
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -56,8 +55,7 @@ private enum class Tab(val title: String, val icon: ImageVector) {
     HOME("خانه", Icons.Rounded.Home),
     GREENHOUSE("گلخانه", Icons.Rounded.Eco),
     CROP("کشت", Icons.Rounded.Grass),
-    FINANCE("مالی", Icons.Rounded.AccountBalanceWallet),
-    BUSINESS("CRM/ERP", Icons.Rounded.BusinessCenter),
+    FINANCE("مالی و فروش", Icons.Rounded.AccountBalanceWallet),
 }
 
 private enum class GreenhouseSubTab(val title: String) {
@@ -73,12 +71,8 @@ private enum class CropSubTab(val title: String) {
 
 private enum class FinanceSubTab(val title: String) {
     FINANCE("حسابداری"),
+    CUSTOMERS("مشتریان و فروش"),
     STOCK("انبار نهاده"),
-}
-
-private enum class BusinessSubTab(val title: String) {
-    LOCAL("مشتریان و فروش"),
-    CLOUD("مدیریت پیشرفته"),
 }
 
 /**
@@ -149,7 +143,6 @@ private fun AgroApp() {
     var greenhouseSubTab by remember { mutableStateOf(GreenhouseSubTab.LIST) }
     var cropSubTab by remember { mutableStateOf(CropSubTab.CYCLES) }
     var financeSubTab by remember { mutableStateOf(FinanceSubTab.FINANCE) }
-    var businessSubTab by remember { mutableStateOf(BusinessSubTab.LOCAL) }
     var quickCreateTarget by remember { mutableStateOf<String?>(null) }
 
     var accessToken by remember { mutableStateOf<String?>(null) }
@@ -477,6 +470,30 @@ private fun AgroApp() {
                                 )
                                 CollapsibleLedgerSection(context, accountRole)
                             }
+                            FinanceSubTab.CUSTOMERS -> {
+                                CrmErpPage(
+                                    accountId = currentUser,
+                                    legacyRecords = businessRecords,
+                                    onLegacySave = { type, title, description, amount ->
+                                        scope.launch {
+                                            try {
+                                                val id = UUID.randomUUID().toString()
+                                                val now = System.currentTimeMillis()
+                                                val payload = JSONObject().put("id", id).put("recordType", type).put("title", title)
+                                                    .put("description", description).put("amount", amount).put("status", "LOCAL_DRAFT")
+                                                    .put("createdAtEpochMillis", now).toString()
+                                                val item = BusinessRecordEntity(id, type, title, "LOCAL_DRAFT", payload, now)
+                                                db.insertAndEnqueue(context, type, id, payload) { db.businessRecordDao().insert(item) }
+                                                notice = "رکورد ذخیره شد و در صف همگام‌سازی قرار گرفت."
+                                            } catch (_: Exception) {
+                                                notice = "ذخیره رکورد ناموفق بود؛ اطلاعات را بررسی کنید."
+                                            }
+                                        }
+                                    },
+                                    onNotice = { notice = it },
+                                )
+                                CollapsibleCloudSalesSection(context, greenhouses, cycles)
+                            }
                             FinanceSubTab.STOCK -> StockPage(
                                 items = stock,
                                 onSave = { n, cat, q, u, min ->
@@ -510,37 +527,6 @@ private fun AgroApp() {
                                     }
                                 },
                             )
-                        }
-                    }
-                    Tab.BUSINESS -> {
-                        AgroSegmentedTabs(
-                            tabs = BusinessSubTab.values().map { it.title },
-                            selectedIndex = businessSubTab.ordinal,
-                            onSelect = { businessSubTab = BusinessSubTab.values()[it] },
-                        )
-                        when (businessSubTab) {
-                            BusinessSubTab.LOCAL -> CrmErpPage(
-                                accountId = currentUser,
-                                legacyRecords = businessRecords,
-                                onLegacySave = { type, title, description, amount ->
-                                    scope.launch {
-                                        try {
-                                            val id = UUID.randomUUID().toString()
-                                            val now = System.currentTimeMillis()
-                                            val payload = JSONObject().put("id", id).put("recordType", type).put("title", title)
-                                                .put("description", description).put("amount", amount).put("status", "LOCAL_DRAFT")
-                                                .put("createdAtEpochMillis", now).toString()
-                                            val item = BusinessRecordEntity(id, type, title, "LOCAL_DRAFT", payload, now)
-                                            db.insertAndEnqueue(context, type, id, payload) { db.businessRecordDao().insert(item) }
-                                            notice = "رکورد ذخیره شد و در صف همگام‌سازی قرار گرفت."
-                                        } catch (_: Exception) {
-                                            notice = "ذخیره رکورد ناموفق بود؛ اطلاعات را بررسی کنید."
-                                        }
-                                    }
-                                },
-                                onNotice = { notice = it },
-                            )
-                            BusinessSubTab.CLOUD -> CrmPanel(context, greenhouses, cycles)
                         }
                     }
                 }
@@ -808,6 +794,33 @@ private fun ToolsAccordionCard(context: android.content.Context, db: AgroDatabas
                 BackupPanel(context, db)
                 HorizontalDivider(color = AgroOutline)
                 GitHubBackupPanel(db)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleCloudSalesSection(
+    context: android.content.Context,
+    greenhouses: List<GreenhouseEntity>,
+    cycles: List<CropCycleEntity>,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    AgroCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column {
+                Text("مدیریت پیشرفته فروش و سفارش‌های ابری", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroOnSurface)
+                Text("سفارش‌های همگام‌شده با سرور و گردش فروش", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
+            }
+            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = AgroMuted)
+        }
+        AnimatedVisibility(visible = expanded) {
+            Box(modifier = Modifier.padding(top = 8.dp)) {
+                CrmPanel(context, greenhouses, cycles)
             }
         }
     }
@@ -1143,7 +1156,7 @@ private fun AuthPanel(
                     }
                 }) { Text(if (switching) "در حال بررسی داده‌های محلی…" else "تغییر حساب این دستگاه") }
             } else {
-                val pending = if (!preview.hasUnsyncedWork) "" else " این پاک‌سازی شامل ${preview.outstandingSyncOperations} عملیات همگام‌نشده و ${preview.pendingBusinessRecords} رکورد CRM/ERP در انتظار ارسال هم می‌شود."
+                val pending = if (!preview.hasUnsyncedWork) "" else " این پاک‌سازی شامل ${preview.outstandingSyncOperations} عملیات همگام‌نشده و ${preview.pendingBusinessRecords} رکورد فروش و کسب‌وکار در انتظار ارسال هم می‌شود."
                 Text(
                     "همه داده‌های محلی این دستگاه پاک می‌شود و این کار بازگشت‌پذیر نیست.$pending پیش از ادامه، در صورت نیاز از بخش پشتیبان‌گیری نسخه تهیه کنید.",
                     color = AgroWarning,
