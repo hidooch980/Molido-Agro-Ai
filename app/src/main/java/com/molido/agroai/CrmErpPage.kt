@@ -1,5 +1,7 @@
 package com.molido.agroai
 
+import com.molido.agroai.domain.parseLocalizedDouble
+import com.molido.agroai.domain.parseLocalizedInt
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -211,7 +213,7 @@ fun CrmErpPage(
                         }
                         Button(
                             onClick = {
-                                val value = price.toDoubleOrNull()
+                                val value = parseLocalizedDouble(price)
                                 if (name.trim().length < 2 || value == null || value < 0) onNotice("نام و قیمت معتبر محصول را وارد کنید.")
                                 else persist("product", JSONObject().put("sku", "LOCAL-" + UUID.randomUUID().toString().take(8)).put("name", name.trim()).put("unit", unit).put("salePrice", value).put("purchasePrice", 0))
                             },
@@ -225,7 +227,7 @@ fun CrmErpPage(
                         AgroField("ارزش پیش‌بینی‌شده", price) { price = it }
                         Button(
                             onClick = {
-                                val value = price.toDoubleOrNull()
+                                val value = parseLocalizedDouble(price)
                                 if (customerId.isBlank() || subject.trim().length < 2 || value == null || value < 0) onNotice("شناسه مشتری، عنوان و ارزش معتبر لازم است.")
                                 else persist("opportunity", JSONObject().put("customerId", customerId.trim()).put("title", subject.trim()).put("stage", "LEAD").put("expectedValue", value))
                             },
@@ -255,7 +257,7 @@ fun CrmErpPage(
                         }
                         Button(
                             onClick = {
-                                val q = quantity.toDoubleOrNull(); val p = price.toDoubleOrNull()
+                                val q = parseLocalizedDouble(quantity); val p = parseLocalizedDouble(price)
                                 if (customerId.isBlank() || productId.isBlank() || q == null || q <= 0 || p == null || p < 0) onNotice("شناسه تأمین‌کننده، محصول، مقدار و قیمت را بررسی کنید.")
                                 else persist("purchase_order", JSONObject().put("partyId", customerId.trim()).put("status", "DRAFT").put("lines", JSONArray().put(JSONObject().put("productId", productId.trim()).put("quantity", q).put("unitPrice", p))))
                             },
@@ -270,7 +272,7 @@ fun CrmErpPage(
                         AgroField("مقدار برداشت", quantity) { quantity = it }
                         Button(
                             onClick = {
-                                val q = quantity.toDoubleOrNull()
+                                val q = parseLocalizedDouble(quantity)
                                 if (greenhouseId.isBlank() || cropCycleId.isBlank() || productId.isBlank() || q == null || q <= 0) onNotice("شناسه گلخانه، دوره کشت، محصول و مقدار برداشت را بررسی کنید.")
                                 else persist("harvest_batch", JSONObject().put("greenhouseId", greenhouseId.trim()).put("cropCycleId", cropCycleId.trim()).put("productId", productId.trim()).put("warehouseId", "main").put("quantity", q).put("unit", unit))
                             },
@@ -287,7 +289,7 @@ fun CrmErpPage(
                         }
                         Button(
                             onClick = {
-                                val q = quantity.toDoubleOrNull(); val p = price.toDoubleOrNull()
+                                val q = parseLocalizedDouble(quantity); val p = parseLocalizedDouble(price)
                                 if (customerId.isBlank() || productId.isBlank() || q == null || q <= 0 || p == null || p < 0) onNotice("شناسه مشتری، محصول، مقدار و قیمت را بررسی کنید.")
                                 else persist("sales_order", JSONObject().put("partyId", customerId.trim()).put("status", "DRAFT").put("lines", JSONArray().put(JSONObject().put("productId", productId.trim()).put("quantity", q).put("unitPrice", p))))
                             },

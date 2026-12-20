@@ -84,7 +84,7 @@ class MainActivityUiTest {
         composeRule.onNodeWithText("گلخانه").performClick()
         composeRule.onNodeWithText("ثبت گلخانه جدید").performScrollTo().performClick()
         composeRule.onNodeWithText("نام گلخانه").performScrollTo().performTextInput("گلخانه تست هیدوچ")
-        composeRule.onNodeWithText("مساحت (۱۰۰۰ تا ۵۰۰۰ مترمربع)").performScrollTo().performTextInput("2500")
+        composeRule.onNodeWithText("مساحت (مترمربع)").performScrollTo().performTextInput("2500")
         composeRule.onNodeWithText("هیدروپونیک").performScrollTo().performClick()
         composeRule.onNodeWithText("گوجه‌فرنگی").performScrollTo().performClick()
         composeRule.onNodeWithText("ذخیره گلخانه").performScrollTo().performClick()
@@ -92,6 +92,44 @@ class MainActivityUiTest {
             composeRule.onAllNodesWithText("هیدروپونیک · گوجه‌فرنگی").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("هیدروپونیک · گوجه‌فرنگی").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun greenhouseSavesWithPersianDigitsAndShowsValidationErrors() {
+        ensureLockedOnAuthGate()
+        // Sign in through the auth gate first
+        composeRule.onNodeWithText("ورود با حساب محلی (حالت آفلاین)").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("وضعیت کلی مزرعه").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("گلخانه").performClick()
+        composeRule.onNodeWithText("ثبت گلخانه جدید").performScrollTo().performClick()
+
+        // Empty form: tapping save must explain what is missing instead of doing nothing
+        composeRule.onNodeWithText("ذخیره گلخانه").performScrollTo().performClick()
+        composeRule.onNodeWithText("نام گلخانه را وارد کنید.", substring = true).performScrollTo().assertIsDisplayed()
+
+        val ghName = "گلخانه فارسی " + System.currentTimeMillis()
+        composeRule.onNodeWithText("نام گلخانه").performScrollTo().performTextInput(ghName)
+        composeRule.onNodeWithText("مساحت (مترمربع)").performScrollTo().performTextInput("۱۲۰۰")
+        composeRule.onNodeWithText("هیدروپونیک").performScrollTo().performClick()
+        composeRule.onNodeWithText("گوجه‌فرنگی").performScrollTo().performClick()
+        composeRule.onNodeWithText("ذخیره گلخانه").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText(ghName).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(ghName).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("هیدروپونیک · گوجه‌فرنگی")[0].assertExists()
+        composeRule.onNodeWithText("۱٬۲۰۰ مترمربع").performScrollTo().assertIsDisplayed()
+
+        // Duplicate name keeps the form open and shows the reason
+        composeRule.onNodeWithText("ثبت گلخانه جدید").performScrollTo().performClick()
+        composeRule.onNodeWithText("نام گلخانه").performScrollTo().performTextInput(ghName)
+        composeRule.onNodeWithText("مساحت (مترمربع)").performScrollTo().performTextInput("۱۵۰۰")
+        composeRule.onNodeWithText("ذخیره گلخانه").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("قبلاً ثبت شده است", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test

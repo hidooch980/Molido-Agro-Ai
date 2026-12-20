@@ -1,5 +1,7 @@
 package com.molido.agroai
 
+import com.molido.agroai.domain.parseLocalizedDouble
+import com.molido.agroai.domain.parseLocalizedInt
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -637,8 +639,8 @@ private fun WeatherLocationPickerDialog(
                     }
                     OutlinedButton(
                         onClick = {
-                            val lat = manualLat.trim().replace(',', '.').toDoubleOrNull()
-                            val lon = manualLon.trim().replace(',', '.').toDoubleOrNull()
+                            val lat = parseLocalizedDouble(manualLat)
+                            val lon = parseLocalizedDouble(manualLon)
                             val name = manualName.trim().ifEmpty { "گلخانه من" }
                             if (lat == null || lon == null || !GreenhouseWeatherEngine.isValidCoordinates(lat, lon)) {
                                 manualError = "مختصات نامعتبر است (عرض بین -90 تا 90 و طول بین -180 تا 180)."

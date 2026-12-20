@@ -1,5 +1,7 @@
 package com.molido.agroai
 
+import com.molido.agroai.domain.parseLocalizedDouble
+import com.molido.agroai.domain.parseLocalizedInt
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -45,7 +47,7 @@ fun BusinessPage(records: List<BusinessRecordEntity>, onSave: (String, String, S
             AgroField("مبلغ (تومان/ریال)", amountText) { amountText = it }
             Button(
                 onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
+                    val amount = parseLocalizedDouble(amountText) ?: 0.0
                     if (title.trim().length >= 2) {
                         onSave(selectedType, title.trim(), description.trim(), amount)
                         title = ""
