@@ -59,6 +59,9 @@ object ServerConfig {
         }
     }
 
+    /** Returns true when [raw] is a permitted sync base URL (HTTPS or loopback HTTP). */
+    fun isAllowedBaseUrl(raw: String): Boolean = normalize(raw) != null
+
     fun isSupabaseUrl(url: String): Boolean {
         val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return false
         return host.endsWith(".supabase.co")

@@ -255,7 +255,7 @@ def register_sensor_routes(app, db, current_user, encrypt_payload, decrypt_paylo
             ).fetchone()
             if not device:
                 raise HTTPException(404, "Unregistered ChirpStack device")
-            idem = f"chirpstack:{dev_eui}:{int(counter)}"
+            idem = f"chirpstack:{dev_eui}:{int(counter)}:{measured_at}"
             duplicate = connection.execute(
                 "SELECT id FROM greenhouse_sensor_readings WHERE user_id=? AND idempotency_key=?",
                 (device["user_id"], idem),

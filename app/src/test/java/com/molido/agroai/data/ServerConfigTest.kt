@@ -11,6 +11,7 @@ class ServerConfigTest {
         assertEquals("https://example.com", ServerConfig.normalize(" example.com/ "))
         assertEquals("https://example.com:8443", ServerConfig.normalize("https://example.com:8443"))
         assertEquals("http://localhost:8080", ServerConfig.normalize("http://localhost:8080"))
+        assertEquals("http://127.0.0.1:8000", ServerConfig.normalize("http://127.0.0.1:8000"))
         assertEquals(
             "https://example.com/functions/v1/agro-api",
             ServerConfig.normalize("https://example.com/functions/v1/agro-api/"),
@@ -38,6 +39,15 @@ class ServerConfigTest {
         ).forEach {
             assertNull(it, ServerConfig.normalize(it))
         }
+    }
+
+    @Test fun isAllowedBaseUrlMatchesNormalizeForWorkers() {
+        assertTrue(ServerConfig.isAllowedBaseUrl("https://sync.example.com"))
+        assertTrue(ServerConfig.isAllowedBaseUrl(ServerConfig.DEFAULT_FREE_CLOUD_URL))
+        assertTrue(ServerConfig.isAllowedBaseUrl("http://127.0.0.1:8000"))
+        assertTrue(ServerConfig.isAllowedBaseUrl("http://localhost:8080"))
+        assertFalse(ServerConfig.isAllowedBaseUrl("http://sync.example.com"))
+        assertFalse(ServerConfig.isAllowedBaseUrl(""))
     }
 
     @Test fun attachesSupabasePublishableKeyOnlyForSupabaseHosts() {

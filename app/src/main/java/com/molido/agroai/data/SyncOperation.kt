@@ -71,4 +71,13 @@ interface SyncOperationDao {
      */
     @Query("UPDATE sync_operations SET state = 'SUPERSEDED', lastError = :reason WHERE id = :id")
     suspend fun markSuperseded(id: String, reason: String)
+
+    @Query("UPDATE sync_operations SET operation = :operation, payloadJson = :payloadJson, idempotencyKey = :idempotencyKey, createdAtEpochMillis = :now, nextAttemptAtEpochMillis = :now, attemptCount = 0, lastError = NULL WHERE id = :id AND state = 'PENDING'")
+    suspend fun coalescePending(id: String, operation: String, payloadJson: String, idempotencyKey: String, now: Long)
+
+    @Query("DELETE FROM sync_operations WHERE id = :id AND state = 'PENDING'")
+    suspend fun deletePending(id: String)
+
+    @Query("UPDATE sync_operations SET baseVersion = :version WHERE entityType = :type AND entityId = :entityId AND state = 'PENDING' AND baseVersion < :version")
+    suspend fun advanceBaseVersion(type: String, entityId: String, version: Int)
 }

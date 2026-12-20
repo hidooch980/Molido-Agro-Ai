@@ -13,6 +13,42 @@ object SyncRetryPolicy {
     }
 }
 
+/**
+ * Pure decision table for coalescing consecutive offline mutations on the same (entityType, entityId)
+ * while an earlier operation is still PENDING. Prevents false server version conflicts caused by
+ * multiple queued operations sharing the same baseVersion.
+ */
+object SyncOutboxCoalescer {
+    enum class Action {
+        ENQUEUE,
+        REPLACE_KEEP_CREATE,
+        REPLACE_WITH_INCOMING,
+        REPLACE_WITH_UPDATE,
+        CANCEL_PENDING,
+        NOOP
+    }
+
+    fun decide(existingOperation: String?, incomingOperation: String): Action = when (existingOperation) {
+        null -> Action.ENQUEUE
+        "CREATE" -> when (incomingOperation) {
+            "CREATE", "UPDATE" -> Action.REPLACE_KEEP_CREATE
+            "DELETE" -> Action.CANCEL_PENDING
+            else -> Action.ENQUEUE
+        }
+        "UPDATE" -> when (incomingOperation) {
+            "CREATE", "UPDATE", "DELETE" -> Action.REPLACE_WITH_INCOMING
+            else -> Action.ENQUEUE
+        }
+        "DELETE" -> when (incomingOperation) {
+            "CREATE" -> Action.REPLACE_WITH_UPDATE
+            "UPDATE" -> Action.REPLACE_WITH_INCOMING
+            "DELETE" -> Action.NOOP
+            else -> Action.ENQUEUE
+        }
+        else -> Action.ENQUEUE
+    }
+}
+
 class SyncOutboxRepository(private val dao: SyncOperationDao) {
     suspend fun enqueue(
         context: Context,
@@ -48,6 +84,58 @@ class SyncOutboxRepository(private val dao: SyncOperationDao) {
     }
 }
 
+private suspend fun AgroDatabase.enqueueOrCoalesce(
+    context: Context,
+    entityType: String,
+    entityId: String,
+    operation: String,
+    payloadJson: String,
+    baseVersion: Int,
+    defaultIdempotencyKey: String
+) {
+    val dao = syncOperationDao()
+    val now = System.currentTimeMillis()
+    val existing = dao.pendingForEntity(entityType, entityId)
+    val encrypted by lazy { SyncPayloadCipher.encrypt(context, payloadJson) }
+    when (SyncOutboxCoalescer.decide(existing?.operation, operation)) {
+        SyncOutboxCoalescer.Action.ENQUEUE -> dao.enqueue(
+            SyncOperationEntity(
+                id = UUID.randomUUID().toString(),
+                idempotencyKey = defaultIdempotencyKey,
+                entityType = entityType,
+                entityId = entityId,
+                operation = operation,
+                payloadJson = encrypted,
+                createdAtEpochMillis = now,
+                nextAttemptAtEpochMillis = now,
+                baseVersion = baseVersion
+            )
+        )
+        SyncOutboxCoalescer.Action.REPLACE_KEEP_CREATE -> dao.coalescePending(
+            id = existing!!.id,
+            operation = "CREATE",
+            payloadJson = encrypted,
+            idempotencyKey = "CREATE:$entityType:$entityId:${UUID.randomUUID()}",
+            now = now
+        )
+        SyncOutboxCoalescer.Action.REPLACE_WITH_INCOMING -> dao.coalescePending(
+            id = existing!!.id,
+            operation = operation,
+            payloadJson = encrypted,
+            idempotencyKey = "$operation:$entityType:$entityId:${UUID.randomUUID()}",
+            now = now
+        )
+        SyncOutboxCoalescer.Action.REPLACE_WITH_UPDATE -> dao.coalescePending(
+            id = existing!!.id,
+            operation = "UPDATE",
+            payloadJson = encrypted,
+            idempotencyKey = "UPDATE:$entityType:$entityId:${UUID.randomUUID()}",
+            now = now
+        )
+        SyncOutboxCoalescer.Action.CANCEL_PENDING -> dao.deletePending(existing!!.id)
+        SyncOutboxCoalescer.Action.NOOP -> Unit
+    }
+}
 
 /**
  * Persists a local entity and its outbound CREATE event atomically.
@@ -65,18 +153,14 @@ suspend fun AgroDatabase.insertAndEnqueue(
     require(payloadJson.length <= 1_000_000)
     withTransaction {
         insertLocal()
-        val now = System.currentTimeMillis()
-        syncOperationDao().enqueue(
-            SyncOperationEntity(
-                id = UUID.randomUUID().toString(),
-                idempotencyKey = "CREATE:$entityType:$entityId",
-                entityType = entityType,
-                entityId = entityId,
-                operation = "CREATE",
-                payloadJson = SyncPayloadCipher.encrypt(context, payloadJson),
-                createdAtEpochMillis = now,
-                nextAttemptAtEpochMillis = now
-            )
+        enqueueOrCoalesce(
+            context = context,
+            entityType = entityType,
+            entityId = entityId,
+            operation = "CREATE",
+            payloadJson = payloadJson,
+            baseVersion = 0,
+            defaultIdempotencyKey = "CREATE:$entityType:$entityId"
         )
     }
     SyncScheduler.runNow(context)
@@ -95,14 +179,15 @@ suspend fun AgroDatabase.updateAndEnqueue(
     withTransaction {
         updateLocal()
         val base = syncInboxDao().latest(entityType, entityId)?.serverVersion ?: 0
-        val now = System.currentTimeMillis()
-        syncOperationDao().enqueue(SyncOperationEntity(
-            id = UUID.randomUUID().toString(),
-            idempotencyKey = "UPDATE:$entityType:$entityId:${UUID.randomUUID()}",
-            entityType = entityType, entityId = entityId, operation = "UPDATE",
-            payloadJson = SyncPayloadCipher.encrypt(context, payloadJson),
-            createdAtEpochMillis = now, nextAttemptAtEpochMillis = now, baseVersion = base
-        ))
+        enqueueOrCoalesce(
+            context = context,
+            entityType = entityType,
+            entityId = entityId,
+            operation = "UPDATE",
+            payloadJson = payloadJson,
+            baseVersion = base,
+            defaultIdempotencyKey = "UPDATE:$entityType:$entityId:${UUID.randomUUID()}"
+        )
     }
     SyncScheduler.runNow(context)
 }
@@ -118,14 +203,15 @@ suspend fun AgroDatabase.deleteAndEnqueue(
     withTransaction {
         val base = syncInboxDao().latest(entityType, entityId)?.serverVersion ?: 0
         deleteLocal()
-        val now = System.currentTimeMillis()
-        syncOperationDao().enqueue(SyncOperationEntity(
-            id = UUID.randomUUID().toString(),
-            idempotencyKey = "DELETE:$entityType:$entityId:${UUID.randomUUID()}",
-            entityType = entityType, entityId = entityId, operation = "DELETE",
-            payloadJson = SyncPayloadCipher.encrypt(context, "{}"),
-            createdAtEpochMillis = now, nextAttemptAtEpochMillis = now, baseVersion = base
-        ))
+        enqueueOrCoalesce(
+            context = context,
+            entityType = entityType,
+            entityId = entityId,
+            operation = "DELETE",
+            payloadJson = "{}",
+            baseVersion = base,
+            defaultIdempotencyKey = "DELETE:$entityType:$entityId:${UUID.randomUUID()}"
+        )
     }
     SyncScheduler.runNow(context)
 }
