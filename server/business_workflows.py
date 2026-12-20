@@ -8,6 +8,7 @@ from typing import Literal
 
 from fastapi import Header, HTTPException
 from pydantic import BaseModel, Field
+from authorization import require_approver
 
 
 class LeadInput(BaseModel):
@@ -284,18 +285,25 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
                         if reserved_by_product != required_by_product:
                             raise HTTPException(409,"Advanced lot reservations must exactly match every sales order line")
                     else:
+                        qty_by_product: dict[str, float] = {}
                         for line in lines:
+                            pid = line["productId"]
+                            qty_by_product[pid] = qty_by_product.get(pid, 0.0) + float(line["quantity"])
+                        for pid, qty in qty_by_product.items():
                             warehouse="main"
-                            balance=c.execute("SELECT quantity FROM inventory_balances WHERE user_id=? AND warehouse_id=? AND product_id=?",(user,warehouse,line["productId"])).fetchone()
+                            balance=c.execute("SELECT quantity FROM inventory_balances WHERE user_id=? AND warehouse_id=? AND product_id=?",(user,warehouse,pid)).fetchone()
                             available=float(balance["quantity"]) if balance else 0.0
-                            reserved=c.execute("SELECT COALESCE(SUM(quantity),0) q FROM order_reservations WHERE user_id=? AND warehouse_id=? AND product_id=? AND state='RESERVED'",(user,warehouse,line["productId"])).fetchone()["q"]
-                            if available-float(reserved)<float(line["quantity"]): raise HTTPException(409,"Insufficient available stock to reserve order")
-                        for line in lines:
-                            c.execute("INSERT INTO order_reservations VALUES(?,?,?,?,?,?,?)",(user,order_id,"main",line["productId"],line["quantity"],"RESERVED",now))
+                            reserved=c.execute("SELECT COALESCE(SUM(quantity),0) q FROM order_reservations WHERE user_id=? AND warehouse_id=? AND product_id=? AND state='RESERVED'",(user,warehouse,pid)).fetchone()["q"]
+                            if available-float(reserved)<qty: raise HTTPException(409,"Insufficient available stock to reserve order")
+                        for pid, qty in qty_by_product.items():
+                            c.execute("INSERT INTO order_reservations VALUES(?,?,?,?,?,?,?)",(user,order_id,"main",pid,qty,"RESERVED",now))
                 state="CONFIRMED"
             elif action=="CANCEL":
                 if state not in ("DRAFT","CONFIRMED"): raise HTTPException(409,"Order cannot be cancelled in this state")
-                c.execute("UPDATE order_reservations SET state='RELEASED' WHERE user_id=? AND order_id=? AND state='RESERVED'",(user,order_id)); state="CANCELLED"
+                c.execute("UPDATE order_reservations SET state='RELEASED' WHERE user_id=? AND order_id=? AND state='RESERVED'",(user,order_id))
+                if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='adv_reservations'").fetchone():
+                    c.execute("UPDATE adv_reservations SET state='RELEASED' WHERE user_id=? AND reference_type='SALES_ORDER' AND reference_id=? AND state='ACTIVE'",(user,order_id))
+                state="CANCELLED"
             elif action=="SHIP":
                 if order["order_type"]!="SALES" or state!="CONFIRMED": raise HTTPException(409,"Sales order must be confirmed before shipment")
                 state="SHIPPED"
@@ -334,7 +342,7 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
                     state="FULFILLED"
                     _post_order_journal(c,user,order_id,order["total"],"PURCHASE",now,encrypt_payload)
             elif action=="RECEIVE":
-                if order["order_type"]!="PURCHASE" or state not in ("CONFIRMED","DRAFT"): raise HTTPException(409,"Purchase order must be confirmed before receipt")
+                if order["order_type"]!="PURCHASE" or state != "CONFIRMED": raise HTTPException(409,"Purchase order must be confirmed before receipt")
                 for line in lines:
                     c.execute("""INSERT INTO inventory_balances VALUES(?,?,?,?,?) ON CONFLICT(user_id,warehouse_id,product_id) DO UPDATE SET quantity=quantity+excluded.quantity,updated_at=excluded.updated_at""",(user,"main",line["productId"],line["quantity"],now))
                 state="RECEIVED"
@@ -361,14 +369,24 @@ def register_business_workflow_routes(app, db, current_user, encrypt_payload, de
         user=uid(authorization); now=int(time.time()*1000); journal_id=uuid.uuid4().hex
         debit=credit=0.0; normalized=[]
         for index,line in enumerate(body.lines,1):
+            if not isinstance(line, dict):
+                raise HTTPException(422,"Each journal line must be an object")
             account=str(line.get("accountCode","")).strip()
-            d=float(line.get("debit",0)); cr=float(line.get("credit",0))
+            raw_d = line.get("debit", 0)
+            raw_cr = line.get("credit", 0)
+            if isinstance(raw_d, bool) or isinstance(raw_cr, bool):
+                raise HTTPException(422,"Journal debit and credit must be numeric")
+            try:
+                d=float(raw_d); cr=float(raw_cr)
+            except (TypeError, ValueError):
+                raise HTTPException(422,"Journal debit and credit must be numeric")
             if not account or not math.isfinite(d) or not math.isfinite(cr) or d<0 or cr<0 or (d>0 and cr>0) or (d==0 and cr==0):
                 raise HTTPException(422,"Each journal line needs an account and either a positive debit or credit")
             debit+=d; credit+=cr
             normalized.append((index,account,d,cr,str(line.get("description",""))[:500]))
         if not math.isclose(debit,credit,rel_tol=1e-9,abs_tol=0.01): raise HTTPException(422,"Journal debits and credits must balance")
         with db() as c:
+            require_approver(c, user)
             init(c)
             try:
                 c.execute("INSERT INTO journal_entries VALUES(?,?,?,?,?,?,?,?)",(user,journal_id,body.reference,body.currency,debit,credit,encrypt_payload({"description":body.description}),now))

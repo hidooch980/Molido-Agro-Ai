@@ -38,7 +38,7 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val base = ServerConfig.baseUrl(applicationContext)
         if (base.isBlank()) return Result.success()
-        if (!base.startsWith("https://")) return Result.failure()
+        if (!ServerConfig.isAllowedBaseUrl(base)) return Result.failure()
         val token = SessionStore(applicationContext).accessToken() ?: return Result.success()
         val db = AgroDatabaseProvider.get(applicationContext)
         val dao = db.syncOperationDao()
@@ -74,8 +74,10 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private suspend fun buildBatch(dao: SyncOperationDao): List<Pair<SyncOperationEntity, JSONObject>> {
         val due = dao.due(limit = MAX_BATCH_OPERATIONS)
         val batch = ArrayList<Pair<SyncOperationEntity, JSONObject>>(due.size)
+        val seenEntities = HashSet<String>(due.size)
         var approxBytes = 0
         for (operation in due) {
+            if (!seenEntities.add("${operation.entityType}:${operation.entityId}")) continue
             val payload = try {
                 JSONObject(SyncPayloadCipher.decrypt(operation.payloadJson))
             } catch (e: Exception) {
@@ -128,16 +130,19 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 "applied" -> {
                     dao.markSynced(operation.id)
                     val version = result.optInt("serverVersion", 0)
-                    if (version > 0) db.syncInboxDao().receive(SyncInboxEntity(
-                        id = "${operation.entityType}:${operation.entityId}:$version",
-                        entityType = operation.entityType,
-                        entityId = operation.entityId,
-                        encryptedPayload = operation.payloadJson,
-                        serverVersion = version,
-                        updatedAtEpochMillis = now,
-                        deleted = operation.operation == "DELETE",
-                        state = "SYNCED"
-                    ))
+                    if (version > 0) {
+                        db.syncInboxDao().receive(SyncInboxEntity(
+                            id = "${operation.entityType}:${operation.entityId}:$version",
+                            entityType = operation.entityType,
+                            entityId = operation.entityId,
+                            encryptedPayload = operation.payloadJson,
+                            serverVersion = version,
+                            updatedAtEpochMillis = now,
+                            deleted = operation.operation == "DELETE",
+                            state = "SYNCED"
+                        ))
+                        dao.advanceBaseVersion(operation.entityType, operation.entityId, version)
+                    }
                 }
                 "conflict" -> dao.markConflict(operation.id, "Server version conflict: ${result.optLong("serverVersion")}")
                 else -> dao.scheduleRetry(operation.id, "Unrecognized server response",
