@@ -15,7 +15,8 @@ data class GreenhouseEntity(
     val name: String,
     val areaSquareMeters: Double,
     val location: String,
-    val cultivationMethod: String = "SOIL",
+    val cultivationMethod: String = "خاکی",
+    val primaryCrop: String = "",
     val createdAtEpochMillis: Long = System.currentTimeMillis(),
     val isActive: Boolean = true
 )

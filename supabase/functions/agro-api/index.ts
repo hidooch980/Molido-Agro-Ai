@@ -126,7 +126,7 @@ async function requireAuth(req: Request): Promise<AuthContext | Response> {
 async function readProfile(userClient: SupabaseClient, userId: string, fallbackEmail: string) {
   const { data } = await userClient
     .from("profiles")
-    .select("username, full_name, role")
+    .select("username, full_name, role, team_role_label, workspace_owner_id")
     .eq("id", userId)
     .maybeSingle();
   const fallbackUsername = fallbackEmail.includes("@") ? fallbackEmail.split("@")[0] : userId;
@@ -134,6 +134,8 @@ async function readProfile(userClient: SupabaseClient, userId: string, fallbackE
     username: (data?.username as string | undefined) || fallbackUsername,
     fullName: (data?.full_name as string | undefined) || "",
     role: (data?.role as string | undefined) || "OWNER",
+    teamRole: (data?.team_role_label as string | undefined) || "",
+    workspaceOwnerId: (data?.workspace_owner_id as string | undefined) || null,
   };
 }
 
@@ -258,6 +260,8 @@ async function handleMe(auth: AuthContext): Promise<Response> {
     username: profile.username,
     fullName: profile.fullName,
     role: profile.role,
+    teamRole: profile.teamRole,
+    workspaceOwnerId: profile.workspaceOwnerId,
   });
 }
 
@@ -934,6 +938,253 @@ async function handleSensorReadingsList(
   return json({ readings });
 }
 
+
+// ---------------------------------------------------------------------------
+// Team Invites (Sub-members)
+// ---------------------------------------------------------------------------
+
+const ALLOWED_TEAM_ROLES: Record<string, string> = {
+  "کارگر": "OPERATOR",
+  "کارشناس": "OPERATOR",
+  "مدیر سالن": "OPERATOR",
+  "حسابدار": "ACCOUNTANT",
+};
+
+function mapTeamRoleToServerRole(teamRole: string): string {
+  return ALLOWED_TEAM_ROLES[teamRole] ?? "OPERATOR";
+}
+
+function generateInviteCode(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let suffix = "";
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return `AGRO-${suffix}`;
+}
+
+function serializeInvite(row: Record<string, unknown>) {
+  const rawStatus = String(row.status ?? "pending");
+  const expiresAt = String(row.expires_at ?? "");
+  const isExpired = rawStatus === "pending" && expiresAt && Date.parse(expiresAt) < Date.now();
+  return {
+    id: String(row.id ?? ""),
+    inviteCode: String(row.invite_code ?? ""),
+    inviteeName: String(row.invitee_name ?? ""),
+    inviteePhone: String(row.invitee_phone ?? ""),
+    role: String(row.role ?? "کارگر"),
+    serverRole: String(row.server_role ?? "OPERATOR"),
+    greenhouseName: String(row.greenhouse_name ?? ""),
+    status: isExpired ? "expired" : rawStatus,
+    createdAt: String(row.created_at ?? ""),
+    expiresAt,
+    acceptedBy: row.accepted_by ? String(row.accepted_by) : null,
+    acceptedUsername: row.accepted_username ? String(row.accepted_username) : null,
+    acceptedAt: row.accepted_at ? String(row.accepted_at) : null,
+  };
+}
+
+async function handleCreateInvite(req: Request, auth: AuthContext): Promise<Response> {
+  const body = await parseBody(req);
+  if (!body) return errorJson("بدنه درخواست JSON معتبر نیست.", 400);
+
+  const inviteeName = String(body.inviteeName ?? body.invitee_name ?? "").trim();
+  const inviteePhone = String(body.inviteePhone ?? body.invitee_phone ?? "").trim().slice(0, 32);
+  const role = String(body.role ?? "کارگر").trim();
+  const greenhouseName = String(body.greenhouseName ?? body.greenhouse_name ?? "").trim().slice(0, 120);
+
+  if (inviteeName.length < 2 || inviteeName.length > 100) {
+    return errorJson("نام فرد دعوت‌شده باید بین ۲ تا ۱۰۰ نویسه باشد.", 400);
+  }
+  if (!ALLOWED_TEAM_ROLES[role]) {
+    return errorJson("نقش انتخاب‌شده معتبر نیست. نقش‌های مجاز: کارگر، کارشناس، حسابدار، مدیر سالن.", 400);
+  }
+
+  const serverRole = mapTeamRoleToServerRole(role);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const inviteCode = generateInviteCode();
+    const { data, error } = await auth.userClient
+      .from("team_invites")
+      .insert({
+        owner_user_id: auth.userId,
+        invite_code: inviteCode,
+        invitee_name: inviteeName,
+        invitee_phone: inviteePhone,
+        role,
+        server_role: serverRole,
+        greenhouse_name: greenhouseName,
+        status: "pending",
+        expires_at: expiresAt,
+      })
+      .select("*")
+      .single();
+
+    if (!error && data) {
+      return json(serializeInvite(data as Record<string, unknown>), 201);
+    }
+    if (error && !String(error.message ?? "").toLowerCase().includes("duplicate")) {
+      return errorJson("ثبت دعوت‌نامه انجام نشد.", 400);
+    }
+  }
+  return errorJson("تولید کد دعوت یکتا ناموفق بود؛ دوباره تلاش کنید.", 500);
+}
+
+async function handleListInvites(auth: AuthContext): Promise<Response> {
+  const { data, error } = await auth.userClient
+    .from("team_invites")
+    .select("*")
+    .eq("owner_user_id", auth.userId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) return errorJson("دریافت فهرست دعوت‌نامه‌ها ناموفق بود.", 500);
+  const invites = (data ?? []).map((row) => serializeInvite(row as Record<string, unknown>));
+  return json({ invites });
+}
+
+async function handleRevokeInvite(auth: AuthContext, rawCode: string): Promise<Response> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return errorJson("کد دعوت معتبر نیست.", 400);
+
+  const { data: existing, error: fetchErr } = await auth.userClient
+    .from("team_invites")
+    .select("*")
+    .eq("owner_user_id", auth.userId)
+    .eq("invite_code", code)
+    .maybeSingle();
+
+  if (fetchErr || !existing) return errorJson("دعوت‌نامه یافت نشد.", 404);
+  if (existing.status !== "pending") {
+    return errorJson("فقط دعوت‌نامه‌های در انتظار قابل لغو هستند.", 409);
+  }
+
+  const { data: updated, error: updateErr } = await auth.userClient
+    .from("team_invites")
+    .update({ status: "revoked" })
+    .eq("id", existing.id)
+    .select("*")
+    .single();
+
+  if (updateErr || !updated) return errorJson("لغو دعوت‌نامه ناموفق بود.", 500);
+  return json(serializeInvite(updated as Record<string, unknown>));
+}
+
+async function handleAcceptInvite(req: Request): Promise<Response> {
+  const body = await parseBody(req);
+  if (!body) return errorJson("بدنه درخواست JSON معتبر نیست.", 400);
+
+  const inviteCode = String(body.inviteCode ?? body.invite_code ?? "").trim().toUpperCase();
+  const rawUsername = String(body.username ?? "").trim();
+  const password = String(body.password ?? "");
+  const fullName = String(body.fullName ?? body.full_name ?? "").trim();
+
+  if (!/^AGRO-[A-Z0-9]{6}$/.test(inviteCode)) {
+    return errorJson("فرمت کد دعوت نادرست است (مثال: AGRO-7K3M9P).", 400);
+  }
+  const identity = normalizeEmailAndUsername(rawUsername);
+  if (!identity) {
+    return errorJson("نام کاربری باید بین ۳ تا ۶۴ نویسه مجاز یا یک ایمیل معتبر باشد.", 400);
+  }
+  if (password.length < 12 || password.length > 256) {
+    return errorJson("گذرواژه باید بین ۱۲ تا ۲۵۶ نویسه باشد.", 400);
+  }
+
+  const admin = createAdminClient();
+  const { data: invite, error: findErr } = await admin
+    .from("team_invites")
+    .select("*")
+    .eq("invite_code", inviteCode)
+    .maybeSingle();
+
+  if (findErr || !invite) {
+    return errorJson("کد دعوت یافت نشد.", 404);
+  }
+  if (invite.status !== "pending") {
+    return errorJson("این کد دعوت قبلاً استفاده یا لغو شده است.", 409);
+  }
+  if (invite.expires_at && Date.parse(String(invite.expires_at)) < Date.now()) {
+    await admin.from("team_invites").update({ status: "expired" }).eq("id", invite.id);
+    return errorJson("مهلت استفاده از این کد دعوت به پایان رسیده است.", 410);
+  }
+
+  const serverRole = String(invite.server_role ?? "OPERATOR");
+  const { data: created, error: createErr } = await admin.auth.admin.createUser({
+    email: identity.email,
+    password,
+    email_confirm: true,
+    app_metadata: {
+      role: serverRole,
+      workspace_owner_id: invite.owner_user_id,
+      team_role: invite.role,
+    },
+    user_metadata: {
+      username: identity.username,
+      full_name: fullName || invite.invitee_name,
+    },
+  });
+
+  if (createErr || !created?.user) {
+    const msg = (createErr?.message ?? "").toLowerCase();
+    if (msg.includes("already") || msg.includes("exists") || msg.includes("registered")) {
+      return errorJson("این نام کاربری قبلاً ثبت شده است.", 409);
+    }
+    return errorJson("ساخت حساب زیرمجموعه انجام نشد.", 400);
+  }
+
+  const userId = created.user.id;
+  await admin.from("profiles").upsert(
+    {
+      id: userId,
+      username: identity.username,
+      full_name: fullName || String(invite.invitee_name ?? ""),
+      role: serverRole,
+      workspace_owner_id: invite.owner_user_id,
+      team_role_label: String(invite.role ?? "کارگر"),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "id" },
+  );
+
+  await admin
+    .from("team_invites")
+    .update({
+      status: "accepted",
+      accepted_by: userId,
+      accepted_username: identity.username,
+      accepted_at: new Date().toISOString(),
+    })
+    .eq("id", invite.id);
+
+  const anon = createAnonClient();
+  const { data: signedIn, error: signInErr } = await anon.auth.signInWithPassword({
+    email: identity.email,
+    password,
+  });
+
+  if (signInErr || !signedIn.session) {
+    return errorJson("عضویت انجام شد اما ورود خودکار ناموفق بود؛ لطفاً وارد شوید.", 500);
+  }
+
+  return json(
+    {
+      accessToken: signedIn.session.access_token,
+      tokenType: "Bearer",
+      expiresIn: signedIn.session.expires_in ?? 3600,
+      userId,
+      username: identity.username,
+      role: serverRole,
+      teamRole: String(invite.role ?? "کارگر"),
+      workspaceOwnerId: String(invite.owner_user_id),
+      inviteCode,
+    },
+    201,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------
@@ -958,6 +1209,9 @@ Deno.serve(async (req: Request) => {
     if (method === "POST" && path === "/v1/auth/login") {
       return await handleLogin(req);
     }
+    if (method === "POST" && (path === "/v1/invites/accept" || path === "/invites/accept")) {
+      return await handleAcceptInvite(req);
+    }
 
     // All remaining routes require a verified Supabase user JWT
     const auth = await requireAuth(req);
@@ -967,6 +1221,18 @@ Deno.serve(async (req: Request) => {
     if (method === "GET" && path === "/v1/auth/me") return await handleMe(auth);
     if (method === "POST" && (path === "/v1/auth/password" || path === "/v1/auth/change-password")) {
       return await handleChangePassword(req, auth);
+    }
+
+    // Team Invites
+    if (method === "POST" && (path === "/v1/invites" || path === "/invites")) {
+      return await handleCreateInvite(req, auth);
+    }
+    if (method === "GET" && (path === "/v1/invites" || path === "/invites")) {
+      return await handleListInvites(auth);
+    }
+    const revokeInviteMatch = path.match(/^\/(?:v1\/)?invites\/([^/]+)\/revoke$/);
+    if (method === "POST" && revokeInviteMatch) {
+      return await handleRevokeInvite(auth, decodeURIComponent(revokeInviteMatch[1]));
     }
 
     // Sync

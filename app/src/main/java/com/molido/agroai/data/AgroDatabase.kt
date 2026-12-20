@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SyncInboxEntity::class,
         BusinessRecordEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class AgroDatabase : RoomDatabase() {
@@ -35,6 +35,12 @@ abstract class AgroDatabase : RoomDatabase() {
 
     companion object {
 
+
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE greenhouses ADD COLUMN primaryCrop TEXT NOT NULL DEFAULT ''")
+            }
+        }
 
         val MIGRATION_6_7: Migration = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
