@@ -44,8 +44,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.molido.agroai.data.*
+import com.molido.agroai.domain.parseLocalizedDouble
+import com.molido.agroai.domain.parseLocalizedInt
 import com.molido.agroai.domain.CropCatalog
 import com.molido.agroai.domain.GreenhouseCatalog
+import com.molido.agroai.domain.GreenhouseFormValidation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -340,7 +343,7 @@ private fun AgroApp() {
                                 )
                                 GreenhousePage(
                                 items = greenhouses,
-                                onSave = { n, a, l, method, primaryCrop ->
+                                onSave = { n, a, l, method, primaryCrop, onResult ->
                                     scope.launch {
                                         try {
                                             val id = UUID.randomUUID().toString()
@@ -361,9 +364,16 @@ private fun AgroApp() {
                                                 .put("primaryCrop", item.primaryCrop)
                                                 .toString()
                                             db.insertAndEnqueue(context, "greenhouse", id, payload) { db.greenhouseDao().insert(item) }
-                                            notice = "گلخانه ثبت شد؛ تغییر در صف همگام‌سازی محلی قرار گرفت."
-                                        } catch (_: Exception) {
-                                            notice = "ثبت ناموفق؛ نام گلخانه باید یکتا باشد."
+                                            notice = "گلخانه «${item.name}» ثبت شد."
+                                            onResult(null)
+                                        } catch (e: Exception) {
+                                            val message = if (e is android.database.sqlite.SQLiteConstraintException || e.cause is android.database.sqlite.SQLiteConstraintException) {
+                                                "گلخانه‌ای با نام «${n.trim()}» قبلاً ثبت شده است؛ نام دیگری انتخاب کنید."
+                                            } else {
+                                                "ثبت گلخانه ناموفق بود: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                                            }
+                                            notice = message
+                                            onResult(message)
                                         }
                                     }
                                 },
@@ -1422,7 +1432,8 @@ private fun OptionChipGroup(
 @Composable
 private fun GreenhousePage(
     items: List<GreenhouseEntity>,
-    onSave: (String, Double, String, String, String) -> Unit,
+    /** onResult receives null on success, or a Persian error message on failure. */
+    onSave: (String, Double, String, String, String, (String?) -> Unit) -> Unit,
     onUpdate: (GreenhouseEntity) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -1432,6 +1443,8 @@ private fun GreenhousePage(
     var location by remember { mutableStateOf("") }
     var cultivationType by remember { mutableStateOf(GreenhouseCatalog.DEFAULT_CULTIVATION_TYPE) }
     var primaryCrop by remember { mutableStateOf(GreenhouseCatalog.PRIMARY_FOOD_CROPS.first()) }
+    var formError by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
 
     AgroCollapsibleForm(
         addButtonLabel = "ثبت گلخانه جدید",
@@ -1439,8 +1452,8 @@ private fun GreenhousePage(
         expanded = showForm,
         onExpandedChange = { showForm = it },
     ) {
-        AgroField("نام گلخانه", name) { name = it }
-        AgroField("مساحت (۱۰۰۰ تا ۵۰۰۰ مترمربع)", area) { area = it }
+        AgroField("نام گلخانه", name) { name = it; formError = "" }
+        AgroField("مساحت (مترمربع)", area) { area = it; formError = "" }
         AgroField("موقعیت یا توضیحات", location) { location = it }
         OptionChipGroup(
             label = "نوع کشت گلخانه",
@@ -1454,18 +1467,40 @@ private fun GreenhousePage(
             selected = primaryCrop,
             onSelect = { primaryCrop = it },
         )
+        if (formError.isNotBlank()) {
+            Text(
+                text = formError,
+                color = AgroError,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+        }
         Button(
             onClick = {
-                onSave(name, area.toDouble(), location, cultivationType, primaryCrop)
-                name = ""; area = ""; location = ""
-                cultivationType = GreenhouseCatalog.DEFAULT_CULTIVATION_TYPE
-                primaryCrop = GreenhouseCatalog.PRIMARY_FOOD_CROPS.first()
-                showForm = false
+                val check = GreenhouseFormValidation.validate(name, area, items.map { it.name })
+                val parsedArea = check.areaSquareMeters
+                if (!check.isValid || parsedArea == null) {
+                    formError = check.errors.joinToString("\n")
+                } else {
+                    saving = true
+                    formError = ""
+                    onSave(name, parsedArea, location, cultivationType, primaryCrop) { error ->
+                        saving = false
+                        if (error == null) {
+                            name = ""; area = ""; location = ""
+                            cultivationType = GreenhouseCatalog.DEFAULT_CULTIVATION_TYPE
+                            primaryCrop = GreenhouseCatalog.PRIMARY_FOOD_CROPS.first()
+                            showForm = false
+                        } else {
+                            formError = error
+                        }
+                    }
+                }
             },
-            enabled = name.isNotBlank() && (area.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true),
+            enabled = !saving,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
-        ) { Text("ذخیره گلخانه") }
+        ) { Text(if (saving) "در حال ذخیره..." else "ذخیره گلخانه") }
     }
 
     AgroSectionHeader("گلخانه‌های ثبت‌شده", count = items.size)
@@ -1516,14 +1551,14 @@ private fun GreenhousePage(
                         onSelect = { editPrimaryCrop = it },
                     )
                     Button(
-                        enabled = editName.isNotBlank() && (editArea.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true),
+                        enabled = GreenhouseFormValidation.validate(editName, editArea, items.map { it.name }, ignoreName = item.name).isValid,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
                             onUpdate(
                                 item.copy(
                                     name = editName.trim(),
-                                    areaSquareMeters = editArea.toDouble(),
+                                    areaSquareMeters = parseLocalizedDouble(editArea)!!,
                                     location = editLocation.trim(),
                                     cultivationMethod = GreenhouseCatalog.normalizeCultivationMethod(editCultivation),
                                     primaryCrop = editPrimaryCrop.trim(),
@@ -1590,10 +1625,10 @@ private fun CropPage(
         AgroField("یادداشت", notes) { notes = it }
         Button(
             onClick = {
-                onSave(greenhouse, crop, area.toDouble(), plants.toIntOrNull(), notes)
+                onSave(greenhouse, crop, parseLocalizedDouble(area)!!, parseLocalizedInt(plants), notes)
                 area = ""; plants = ""; notes = ""; showForm = false
             },
-            enabled = greenhouse.isNotBlank() && (area.toDoubleOrNull()?.let { value -> value.isFinite() && value > 0.0 && value <= (greenhouses.firstOrNull { it.id == greenhouse }?.areaSquareMeters ?: 0.0) } == true) && (plants.isBlank() || (plants.toIntOrNull() ?: -1) >= 0),
+            enabled = greenhouse.isNotBlank() && (parseLocalizedDouble(area)?.let { value -> value.isFinite() && value > 0.0 && value <= (greenhouses.firstOrNull { it.id == greenhouse }?.areaSquareMeters ?: 0.0) } == true) && (plants.isBlank() || (parseLocalizedInt(plants) ?: -1) >= 0),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ثبت دوره کشت") }
@@ -1626,11 +1661,11 @@ private fun CropPage(
                     AgroField("تعداد بوته", editPlants) { editPlants = it }
                     AgroField("یادداشت", editNotes) { editNotes = it }
                     Button(
-                        enabled = editArea.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= (greenhouses.firstOrNull { g -> g.id == item.greenhouseId }?.areaSquareMeters ?: 0.0) } == true && (editPlants.isBlank() || (editPlants.toIntOrNull() ?: -1) >= 0),
+                        enabled = parseLocalizedDouble(editArea)?.let { it.isFinite() && it > 0 && it <= (greenhouses.firstOrNull { g -> g.id == item.greenhouseId }?.areaSquareMeters ?: 0.0) } == true && (editPlants.isBlank() || (parseLocalizedInt(editPlants) ?: -1) >= 0),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(plantedAreaSquareMeters = editArea.toDouble(), plantCount = editPlants.toIntOrNull(), notes = editNotes))
+                            onUpdate(item.copy(plantedAreaSquareMeters = parseLocalizedDouble(editArea)!!, plantCount = parseLocalizedInt(editPlants), notes = editNotes))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
@@ -1697,10 +1732,10 @@ private fun ActivityPage(
         AgroField("یادداشت", notes) { notes = it }
         Button(
             onClick = {
-                onSave(greenhouse.ifBlank { null }, null, type, title, qty.toDoubleOrNull(), unit, cost.toDoubleOrNull(), notes)
+                onSave(greenhouse.ifBlank { null }, null, type, title, parseLocalizedDouble(qty), unit, parseLocalizedDouble(cost), notes)
                 title = ""; qty = ""; cost = ""; notes = ""; showForm = false
             },
-            enabled = title.isNotBlank() && (qty.isBlank() || (qty.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (cost.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true)),
+            enabled = title.isNotBlank() && (qty.isBlank() || (parseLocalizedDouble(qty)?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (parseLocalizedDouble(cost)?.let { it.isFinite() && it >= 0.0 } == true)),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ثبت عملیات") }
@@ -1739,11 +1774,11 @@ private fun ActivityPage(
                     AgroField("هزینه (ریال)", editCost) { editCost = it }
                     AgroField("یادداشت", editNotes) { editNotes = it }
                     Button(
-                        enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || (editQuantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true)) && (editCost.isBlank() || (editCost.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true)),
+                        enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || (parseLocalizedDouble(editQuantity)?.let { it.isFinite() && it >= 0 } == true)) && (editCost.isBlank() || (parseLocalizedDouble(editCost)?.let { it.isFinite() && it >= 0 } == true)),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(title = editTitle.trim(), quantity = editQuantity.toDoubleOrNull(), cost = editCost.toDoubleOrNull(), notes = editNotes))
+                            onUpdate(item.copy(title = editTitle.trim(), quantity = parseLocalizedDouble(editQuantity), cost = parseLocalizedDouble(editCost), notes = editNotes))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
@@ -1793,10 +1828,10 @@ private fun StockPage(
         AgroField("حداقل موجودی هشدار", min) { min = it }
         Button(
             onClick = {
-                onSave(name, category, qty.toDouble(), unit, min.toDoubleOrNull() ?: 0.0)
+                onSave(name, category, parseLocalizedDouble(qty)!!, unit, parseLocalizedDouble(min) ?: 0.0)
                 name = ""; qty = ""; showForm = false
             },
-            enabled = name.isNotBlank() && (qty.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true) && (min.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true),
+            enabled = name.isNotBlank() && (parseLocalizedDouble(qty)?.let { it.isFinite() && it >= 0.0 } == true) && (parseLocalizedDouble(min)?.let { it.isFinite() && it >= 0.0 } == true),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ذخیره در انبار") }
@@ -1834,11 +1869,11 @@ private fun StockPage(
                         AgroField("حداقل هشدار", editMin, { editMin = it }, Modifier.weight(1f))
                     }
                     Button(
-                        enabled = editName.isNotBlank() && editQty.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true && editMin.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true,
+                        enabled = editName.isNotBlank() && parseLocalizedDouble(editQty)?.let { it.isFinite() && it >= 0 } == true && parseLocalizedDouble(editMin)?.let { it.isFinite() && it >= 0 } == true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(name = editName.trim(), quantity = editQty.toDouble(), minimumQuantity = editMin.toDouble()))
+                            onUpdate(item.copy(name = editName.trim(), quantity = parseLocalizedDouble(editQty)!!, minimumQuantity = parseLocalizedDouble(editMin) ?: 0.0))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
@@ -1914,10 +1949,10 @@ private fun FinancePage(
         AgroField("شرح سند", description) { description = it }
         Button(
             onClick = {
-                onSave(type, category, amount.toDouble(), description)
+                onSave(type, category, parseLocalizedDouble(amount)!!, description)
                 amount = ""; description = ""; showForm = false
             },
-            enabled = amount.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true,
+            enabled = parseLocalizedDouble(amount)?.let { it.isFinite() && it > 0.0 } == true,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ثبت سند مالی") }
@@ -1959,11 +1994,11 @@ private fun FinancePage(
                     AgroField("مبلغ", editAmount) { editAmount = it }
                     AgroField("شرح", editDescription) { editDescription = it }
                     Button(
-                        enabled = editCategory.isNotBlank() && editAmount.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true,
+                        enabled = editCategory.isNotBlank() && parseLocalizedDouble(editAmount)?.let { it.isFinite() && it > 0 } == true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(category = editCategory.trim(), amount = editAmount.toDouble(), description = editDescription))
+                            onUpdate(item.copy(category = editCategory.trim(), amount = parseLocalizedDouble(editAmount)!!, description = editDescription))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
