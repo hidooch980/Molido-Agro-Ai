@@ -50,7 +50,7 @@ class BusinessOutboxWorker(context: Context, params: WorkerParameters) : Corouti
                     .put("payload", payload)
                     .put("baseVersion", 0)
                 val body = JSONObject().put("operations", JSONArray().put(operation))
-                val result = JSONObject(post(base + "/v1/sync/push", token, body.toString()))
+                val result = JSONObject(post(ServerConfig.endpoint(base, "/v1/sync/push"), token, body.toString()))
                     .getJSONArray("results").getJSONObject(0)
                 when (result.optString("status")) {
                     "applied" -> dao.setState(record.id, "SYNCED")
@@ -75,6 +75,7 @@ class BusinessOutboxWorker(context: Context, params: WorkerParameters) : Corouti
             readTimeout = 20000
             doOutput = true
             setRequestProperty("Authorization", "Bearer " + token)
+            ServerConfig.applyExtraHeaders(this, endpoint)
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
         try {

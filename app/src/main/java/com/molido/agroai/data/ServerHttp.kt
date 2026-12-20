@@ -22,7 +22,8 @@ object ServerHttp {
         check(base.startsWith("http")) { "سرور همگام‌سازی تنظیم نشده است؛ آدرس آن را در بخش «اتصال به سرور» وارد کنید." }
         val token = SessionStore(context).accessToken()
             ?: throw IllegalStateException("برای این کار باید وارد حساب شوید.")
-        val connection = (URL(base + path).openConnection() as HttpURLConnection).apply {
+        val url = ServerConfig.endpoint(base, path)
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
             useCaches = false
@@ -30,6 +31,7 @@ object ServerHttp {
             readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Authorization", "Bearer $token")
+            ServerConfig.applyExtraHeaders(this, url)
             headers.forEach { (name, value) -> setRequestProperty(name, value) }
             if (body != null) {
                 doOutput = true

@@ -32,13 +32,15 @@ object SensorReadingsApi {
             return@withContext Outcome(false, "آدرس سرور تنظیم نشده است؛ آن را در بخش «اتصال به سرور» وارد کنید.")
         }
         runCatching {
-            val connection = (URL("$base/v1/sensors/readings").openConnection() as HttpURLConnection).apply {
+            val url = ServerConfig.endpoint(base, "/v1/sensors/readings")
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 8_000
                 readTimeout = 15_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Authorization", "Bearer $token")
+                ServerConfig.applyExtraHeaders(this, url)
             }
             try {
                 val body = JSONObject()
