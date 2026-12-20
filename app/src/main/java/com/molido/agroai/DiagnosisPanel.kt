@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,7 +59,9 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
     Card(
         colors = CardDefaults.cardColors(containerColor = DiagnosisPanelColor),
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+        border = BorderStroke(1.dp, AgroOutline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("تشخیص بیماری بر اساس نشانه‌ها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -70,7 +75,7 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
                 Text("شاهد تصویری ثبت‌شده: $it", color = DiagnosisMuted, style = MaterialTheme.typography.bodySmall)
             }
             Text("محصول", color = DiagnosisMuted, style = MaterialTheme.typography.bodySmall)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (code in DiagnosisCrops) {
                     val name = CropCatalog.find(code)?.persianName ?: code
                     FilterChip(
@@ -178,9 +183,9 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
                 Text(current.symptoms, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
                 for (item in current.culturalRecommendations) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
                 for (item in current.biologicalRecommendations) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
-                Text(current.safetyWarning, color = Color(0xFFFFD79A), style = MaterialTheme.typography.bodySmall)
+                Text(current.safetyWarning, color = AgroWarning, style = MaterialTheme.typography.bodySmall)
                 if (current.requiresExpertReview) {
-                    Text("این بیماری در سطح پرخطر است؛ تصمیم نهایی باید با کارشناس گیاه‌پزشکی باشد.", color = Color(0xFFFFD79A), style = MaterialTheme.typography.bodySmall)
+                    Text("این بیماری در سطح پرخطر است؛ تصمیم نهایی باید با کارشناس گیاه‌پزشکی باشد.", color = AgroWarning, style = MaterialTheme.typography.bodySmall)
                 }
             }
             val remote = advice
@@ -193,7 +198,7 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
                 if (climate.isNotEmpty()) Text(climate, color = DiagnosisMuted, style = MaterialTheme.typography.bodySmall)
                 for (item in remote.culturalControls) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
                 for (item in remote.biologicalControls) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
-                if (remote.safetyAdvisory.isNotEmpty()) Text(remote.safetyAdvisory, color = Color(0xFFFFD79A), style = MaterialTheme.typography.bodySmall)
+                if (remote.safetyAdvisory.isNotEmpty()) Text(remote.safetyAdvisory, color = AgroWarning, style = MaterialTheme.typography.bodySmall)
             }
             if (adviceNote.isNotEmpty()) Text(adviceNote, color = DiagnosisMuted, style = MaterialTheme.typography.bodySmall)
         }

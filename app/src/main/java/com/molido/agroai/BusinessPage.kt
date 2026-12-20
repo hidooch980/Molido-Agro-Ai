@@ -1,67 +1,71 @@
 package com.molido.agroai
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.molido.agroai.data.BusinessRecordEntity
 
-private val businessTypes = listOf(
-    "customer" to "مشتری", "supplier" to "تأمین‌کننده",
-    "crm_lead" to "فرصت فروش", "crm_activity" to "پیگیری مشتری",
-    "support_ticket" to "درخواست پشتیبانی", "product" to "محصول",
-    "sales_order" to "سفارش فروش", "purchase_order" to "سفارش خرید",
-    "harvest_batch" to "بچ برداشت", "journal_entry" to "سند حسابداری",
-    "settlement" to "تسویه"
+private val recordTypes = listOf(
+    "CRM_CUSTOMER" to "مشتری",
+    "CRM_LEAD" to "سرنخ فروش",
+    "ERP_ORDER" to "سفارش",
+    "ERP_INVOICE" to "فاکتور",
+    "ERP_SUPPLIER" to "تأمین‌کننده",
+    "ERP_TASK" to "کار عملیاتی"
 )
 
 @Composable
 fun BusinessPage(records: List<BusinessRecordEntity>, onSave: (String, String, String, Double) -> Unit) {
-    var selectedType by remember { mutableStateOf(businessTypes.first().first) }
+    var selectedType by remember { mutableStateOf(recordTypes.first().first) }
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = businessTypes.first { it.first == selectedType }.second
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("مدیریت یکپارچه CRM و ERP", style = MaterialTheme.typography.titleLarge)
-        Text("ثبت آفلاین فعال است؛ اطلاعات ابتدا روی دستگاه ذخیره و سپس در صف همگام‌سازی قرار می‌گیرد.", style = MaterialTheme.typography.bodySmall)
-        Box {
-            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("نوع رکورد: " + selectedLabel)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                businessTypes.forEach { pair ->
-                    DropdownMenuItem(text = { Text(pair.second) }, onClick = { selectedType = pair.first; expanded = false })
-                }
+    var amountText by remember { mutableStateOf("0") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Text("سوابق عمومی فروش و کسب‌وکار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AgroOnSurface)
+        Text("ثبت آفلاین مشتری، سفارش، فاکتور و تأمین‌کننده با صف همگام‌سازی امن", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            recordTypes.forEach { (code, label) ->
+                FilterChip(
+                    selected = selectedType == code,
+                    onClick = { selectedType = code },
+                    label = { Text(label, maxLines = 1, softWrap = false) }
+                )
             }
         }
-        OutlinedTextField(title, { title = it }, label = { Text("عنوان / نام") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(description, { description = it }, label = { Text("شرح و جزئیات") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        OutlinedTextField(amount, { amount = it }, label = { Text("مبلغ یا مقدار (اختیاری)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Button(
-            enabled = title.trim().length >= 2 && (amount.isBlank() || amount.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true),
-            onClick = {
-                onSave(selectedType, title.trim(), description.trim(), amount.toDoubleOrNull() ?: 0.0)
-                title = ""; description = ""; amount = ""
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("ذخیره محلی و افزودن به صف همگام‌سازی") }
-        Text("سوابق ثبت‌شده (" + records.size + ")", style = MaterialTheme.typography.titleMedium)
-        if (records.isEmpty()) Text("هنوز رکوردی ثبت نشده است.")
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            records.take(100).forEach { item ->
-                val label = businessTypes.firstOrNull { it.first == item.recordType }?.second ?: item.recordType
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(label + " • " + item.title, style = MaterialTheme.typography.titleSmall)
-                        Text(item.status, style = MaterialTheme.typography.labelSmall)
-                        Text(java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale("fa", "IR")).format(java.util.Date(item.createdAtEpochMillis)), style = MaterialTheme.typography.bodySmall)
+        AgroCard {
+            AgroField("عنوان / نام مشتری یا سفارش", title) { title = it }
+            AgroField("توضیحات و جزئیات", description, { description = it }, singleLine = false)
+            AgroField("مبلغ (تومان/ریال)", amountText) { amountText = it }
+            Button(
+                onClick = {
+                    val amount = amountText.toDoubleOrNull() ?: 0.0
+                    if (title.trim().length >= 2) {
+                        onSave(selectedType, title.trim(), description.trim(), amount)
+                        title = ""
+                        description = ""
+                        amountText = "0"
                     }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) { Text("ذخیره محلی و افزودن به صف همگام‌سازی") }
+        }
+        AgroSectionHeader("سوابق ثبت‌شده", count = records.size)
+        records.take(30).forEach { record ->
+            AgroCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(record.title, fontWeight = FontWeight.SemiBold, color = AgroOnSurface)
+                    AgroBadge(text = recordTypes.firstOrNull { it.first == record.recordType }?.second ?: record.recordType)
                 }
+                Text("وضعیت: " + record.status, style = MaterialTheme.typography.bodySmall, color = AgroMuted)
             }
         }
-        Text("توجه: این صفحه در این مرحله، ثبت محلی و صف همگام‌سازی رکوردهای CRM/ERP را فراهم می‌کند. گردش‌های قطعی فروش، رزرو/تحویل، دفترکل و تسویه از APIهای تخصصی سرور استفاده می‌کنند و تکمیل فرم‌ها و اتصال مستقیم UI به آن APIها در حال توسعه است.", style = MaterialTheme.typography.bodySmall)
     }
 }
