@@ -1,7 +1,6 @@
 package com.molido.agroai.data
 
 import android.content.Context
-import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +13,7 @@ import kotlinx.coroutines.withContext
  */
 object AccountSwitch {
     const val BOUND_ACCOUNT_KEY = "bound_account_id"
+    private const val SYNC_STATE_PREFS = "molido_sync_state"
     private const val SYNC_PERIODIC_WORK = "molido-agro-periodic-sync"
     private const val SYNC_IMMEDIATE_WORK = "molido-agro-sync-immediate"
     private const val BUSINESS_OUTBOX_WORK = "molido-business-outbox"
@@ -51,31 +51,12 @@ object AccountSwitch {
         business: BusinessLocalDatabase
     ) = withContext(Dispatchers.IO) {
         val workManager = WorkManager.getInstance(context)
-        workManager.cancelUniqueWork(SYNC_PERIODIC_WORK)
-        workManager.cancelUniqueWork(SYNC_IMMEDIATE_WORK)
-        workManager.cancelUniqueWork(BUSINESS_OUTBOX_WORK)
-        wipe(db.openHelper.writableDatabase)
-        wipe(business.openHelper.writableDatabase)
+        runCatching { workManager.cancelUniqueWork(SYNC_PERIODIC_WORK).result.get() }
+        runCatching { workManager.cancelUniqueWork(SYNC_IMMEDIATE_WORK).result.get() }
+        runCatching { workManager.cancelUniqueWork(BUSINESS_OUTBOX_WORK).result.get() }
+        db.clearAllTables()
+        business.clearAllTables()
+        context.getSharedPreferences(SYNC_STATE_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         SessionStore(context).clear()
-    }
-
-    /**
-     * Deletes every row but keeps Room's identity table, so the schema is still validated and the
-     * database does not have to be deleted while instances are open.
-     */
-    private fun wipe(database: SupportSQLiteDatabase) {
-        database.execSQL("PRAGMA foreign_keys = OFF")
-        try {
-            val tables = ArrayList<String>()
-            database.query(
-                "SELECT name FROM sqlite_master WHERE type = 'table' " +
-                    "AND name NOT IN ('room_master_table', 'android_metadata', 'sqlite_sequence')"
-            ).use { cursor ->
-                while (cursor.moveToNext()) tables.add(cursor.getString(0))
-            }
-            for (table in tables) database.execSQL("DELETE FROM \"$table\"")
-        } finally {
-            database.execSQL("PRAGMA foreign_keys = ON")
-        }
     }
 }

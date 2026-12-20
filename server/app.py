@@ -1,6 +1,6 @@
 from __future__ import annotations
-import base64, hashlib, hmac, json, os, secrets, sqlite3, threading, time
-from contextlib import asynccontextmanager
+import base64, hashlib, hmac, json, os, secrets, sqlite3, tempfile, threading, time
+from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
 from typing import Any, Literal
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -74,18 +74,37 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="Molido Agro Sync API", version="1.0.0", lifespan=_lifespan)
 
+@contextmanager
 def db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=5.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 @app.middleware("http")
 async def access_log(request: Request, call_next):
-    """Structured access log plus a coarse body-size guard."""
+    """Structured access log plus a body-size guard (including chunked requests)."""
     started = time.perf_counter()
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
+    too_large = declared.isdigit() and int(declared) > MAX_REQUEST_BYTES
+    if not too_large and request.method not in ("GET", "HEAD", "OPTIONS"):
+        chunks = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_REQUEST_BYTES:
+                too_large = True
+                break
+            chunks.append(chunk)
+        if not too_large:
+            request._body = b"".join(chunks)
+    if too_large:
         metric("request_too_large")
         response = JSONResponse({"detail": "Request body too large"}, status_code=413)
     else:
@@ -119,11 +138,15 @@ def init_db():
         user_columns = {row["name"] for row in c.execute("PRAGMA table_info(users)").fetchall()}
         if "role" not in user_columns:
             c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'OWNER'")
+        if "tokens_valid_after" not in user_columns:
+            c.execute("ALTER TABLE users ADD COLUMN tokens_valid_after REAL NOT NULL DEFAULT 0")
 init_db()
 
 BACKUP_SUFFIX = ".sqlite3"
 ENCRYPTED_SUFFIX = ".sqlite3.enc"
 BACKUP_MAGIC = b"MOLIDOBK1"
+BACKUP_DB_MAGIC = b"MOLIDODB1"
+SQLITE_MAGIC = b"SQLite format 3\x00"
 
 def backup_key() -> bytes:
     """Decode MOLIDO_BACKUP_KEY; a wrong length must fail loudly instead of writing a weak copy."""
@@ -140,20 +163,59 @@ def seal_backup(path: Path) -> Path:
     nonce = secrets.token_bytes(12)
     envelope = BACKUP_MAGIC + nonce + AESGCM(key).encrypt(nonce, path.read_bytes(), None)
     sealed = path.with_name(path.name[: -len(BACKUP_SUFFIX)] + ENCRYPTED_SUFFIX)
-    sealed.write_bytes(envelope)
+    tmp_sealed = sealed.with_name(f".{sealed.name}.tmp-{secrets.token_hex(4)}")
+    try:
+        tmp_sealed.write_bytes(envelope)
+        os.replace(tmp_sealed, sealed)
+    finally:
+        if tmp_sealed.exists():
+            tmp_sealed.unlink()
     path.unlink()
     return sealed
 
 def open_backup(path: Path, destination: Path) -> Path:
-    """Materialise a readable database from a copy, decrypting an envelope when needed."""
+    """Materialise a verified SQLite database from a copy, decrypting an envelope when needed."""
     blob = Path(path).read_bytes()
     if blob.startswith(BACKUP_MAGIC):
-        plain = AESGCM(backup_key()).decrypt(blob[len(BACKUP_MAGIC):len(BACKUP_MAGIC) + 12],
-                                             blob[len(BACKUP_MAGIC) + 12:], None)
-    else:
+        if len(blob) < len(BACKUP_MAGIC) + 12 + 16:
+            raise HTTPException(400, "Backup format is invalid or corrupted")
+        plain = AESGCM(backup_key()).decrypt(
+            blob[len(BACKUP_MAGIC):len(BACKUP_MAGIC) + 12],
+            blob[len(BACKUP_MAGIC) + 12:],
+            None,
+        )
+    elif blob.startswith(BACKUP_DB_MAGIC):
+        if len(blob) < len(BACKUP_DB_MAGIC) + 12 + 16:
+            raise HTTPException(400, "Backup format is invalid or corrupted")
+        plain = AESGCM(backup_key()).decrypt(
+            blob[len(BACKUP_DB_MAGIC):len(BACKUP_DB_MAGIC) + 12],
+            blob[len(BACKUP_DB_MAGIC) + 12:],
+            BACKUP_DB_MAGIC,
+        )
+    elif blob.startswith(SQLITE_MAGIC):
         plain = blob
+    else:
+        raise HTTPException(400, "Backup format is invalid or corrupted")
+    if not plain.startswith(SQLITE_MAGIC):
+        raise HTTPException(400, "Restored backup is not a valid SQLite database")
     target = Path(destination)
-    target.write_bytes(plain)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix="molido-restore-", suffix=".sqlite3", dir=target.parent, delete=False) as handle:
+        staged = Path(handle.name)
+        handle.write(plain)
+    try:
+        with closing(sqlite3.connect(staged)) as connection:
+            result = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            if result != "ok":
+                raise HTTPException(400, f"Restored SQLite integrity check failed: {result}")
+        os.replace(staged, target)
+    except HTTPException:
+        raise
+    except sqlite3.Error as exc:
+        raise HTTPException(400, "Restored backup failed SQLite verification") from exc
+    finally:
+        if staged.exists():
+            staged.unlink()
     return target
 
 def backup_database(stamp: float | None = None) -> Path:
@@ -168,20 +230,36 @@ def backup_database(stamp: float | None = None) -> Path:
         # Validate the key before writing anything, so a typo cannot leave a plaintext copy behind.
         backup_key()
     directory = Path(BACKUP_DIR)
-    moment = time.strftime("%Y%m%d-%H%M%S", time.gmtime(time.time() if stamp is None else stamp))
-    target = directory / f"molido-{moment}.sqlite3"
+    if stamp is None:
+        now = time.time()
+        moment = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
+        micros = int((now % 1) * 1_000_000)
+        base_name = f"molido-{moment}-{micros:06d}-{secrets.token_hex(2)}"
+    else:
+        moment = time.strftime("%Y%m%d-%H%M%S", time.gmtime(stamp))
+        base_name = f"molido-{moment}"
+        if (directory / f"{base_name}{BACKUP_SUFFIX}").exists() or (directory / f"{base_name}{ENCRYPTED_SUFFIX}").exists():
+            base_name = f"{base_name}-{secrets.token_hex(4)}"
+    target = directory / f"{base_name}{BACKUP_SUFFIX}"
+    staged = directory / f".{base_name}.tmp-{secrets.token_hex(4)}"
     try:
         directory.mkdir(parents=True, exist_ok=True)
         source = sqlite3.connect(DB_PATH)
         try:
-            destination = sqlite3.connect(target)
+            destination = sqlite3.connect(staged)
             try:
                 source.backup(destination)
             finally:
                 destination.close()
         finally:
             source.close()
+        os.replace(staged, target)
     except (OSError, sqlite3.Error) as error:
+        if staged.exists():
+            try:
+                staged.unlink()
+            except OSError:
+                pass
         # Usually a mounted directory owned by another user; say so instead of a stack trace.
         raise HTTPException(503, f"Backup directory is not writable: {target.parent}") from error
     if BACKUP_KEY:
@@ -230,9 +308,9 @@ def ensure_auth_configured() -> None:
 def token_for(user_id: str) -> str:
     """Issue a signed access token with a unique id so it can be revoked."""
     ensure_auth_configured()
-    now = int(time.time())
+    now = time.time()
     head = b64(b'{"alg":"HS256","typ":"JWT"}')
-    body = b64(json.dumps({"sub":user_id,"iat":now,"exp":now+TOKEN_TTL,"jti":secrets.token_hex(16)}).encode())
+    body = b64(json.dumps({"sub":user_id,"iat":now,"exp":int(now)+TOKEN_TTL,"jti":secrets.token_hex(16)}).encode())
     signature = b64(hmac.new(JWT_SECRET.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest())
     return f"{head}.{body}.{signature}"
 
@@ -263,12 +341,19 @@ def revoke_token(claims: dict[str, Any]) -> bool:
 
 def current_user(authorization: str | None) -> str:
     claims = decode_token(authorization)
+    uid = str(claims["sub"])
     jti = claims.get("jti")
-    if jti:
-        with db() as c:
+    with db() as c:
+        if jti:
             revoked = c.execute("SELECT 1 FROM revoked_tokens WHERE jti=?", (str(jti),)).fetchone()
-        if revoked: raise HTTPException(401,"Token has been revoked")
-    return str(claims["sub"])
+            if revoked: raise HTTPException(401,"Token has been revoked")
+        row = c.execute("SELECT tokens_valid_after FROM users WHERE id=?", (uid,)).fetchone()
+    if row is None:
+        raise HTTPException(401, "Account no longer exists")
+    valid_after = float(row["tokens_valid_after"] or 0)
+    if valid_after > 0 and float(claims.get("iat", 0)) < valid_after:
+        raise HTTPException(401, "Token has been revoked")
+    return uid
 
 class Credentials(BaseModel):
     username: str = Field(min_length=3,max_length=64,pattern=r"^[a-zA-Z0-9_.-]+$")
@@ -406,8 +491,8 @@ def change_password(body: PasswordChange, request: Request, authorization: str |
             metric("password_change_failed")
             raise HTTPException(403, "Current password is incorrect")
         salt = secrets.token_bytes(16)
-        c.execute("UPDATE users SET salt=?, password_hash=? WHERE id=?",
-                  (salt, password_hash(body.newPassword, salt), uid))
+        c.execute("UPDATE users SET salt=?, password_hash=?, tokens_valid_after=? WHERE id=?",
+                  (salt, password_hash(body.newPassword, salt), time.time(), uid))
         # A successful reset also clears the lockout, or the old failures keep the door shut.
         c.execute("DELETE FROM login_failures WHERE username=?", (row["username"],))
     metric("password_changed")
@@ -468,8 +553,8 @@ def admin_reset_password(username: str, body: PasswordReset, x_admin_token: str 
     require_admin(x_admin_token)
     salt = secrets.token_bytes(16)
     with db() as c:
-        changed = c.execute("UPDATE users SET salt=?, password_hash=? WHERE username=?",
-                            (salt, password_hash(body.newPassword, salt), username)).rowcount
+        changed = c.execute("UPDATE users SET salt=?, password_hash=?, tokens_valid_after=? WHERE username=?",
+                            (salt, password_hash(body.newPassword, salt), time.time(), username)).rowcount
         c.execute("DELETE FROM login_failures WHERE username=?", (username,))
     if not changed: raise HTTPException(404, "Account not found")
     metric("admin_password_reset")

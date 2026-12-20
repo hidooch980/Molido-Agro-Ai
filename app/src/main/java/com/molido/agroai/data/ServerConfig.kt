@@ -39,6 +39,9 @@ object ServerConfig {
         }
     }
 
+    /** Returns true when [raw] is a permitted sync base URL (HTTPS or loopback HTTP). */
+    fun isAllowedBaseUrl(raw: String): Boolean = normalize(raw) != null
+
     fun save(context: Context, raw: String): Boolean {
         val normalized = normalize(raw) ?: return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_BASE_URL, normalized).apply()

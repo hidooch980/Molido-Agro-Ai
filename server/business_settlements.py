@@ -37,6 +37,12 @@ def register_settlement_routes(app, db, current_user, encrypt_payload):
           reference TEXT, journal_id TEXT NOT NULL, created_at INTEGER NOT NULL,
           PRIMARY KEY(user_id,settlement_id), UNIQUE(user_id,idempotency_key)
         );
+        CREATE TABLE IF NOT EXISTS business_orders (
+          user_id TEXT NOT NULL, order_id TEXT NOT NULL, order_type TEXT NOT NULL,
+          party_id TEXT NOT NULL, status TEXT NOT NULL, total REAL NOT NULL,
+          payload TEXT NOT NULL, created_at INTEGER NOT NULL,
+          PRIMARY KEY(user_id, order_id)
+        );
         """)
 
     @app.post("/v1/erp/settlements")
@@ -98,13 +104,9 @@ def register_settlement_routes(app, db, current_user, encrypt_payload):
                       (user, journal_id, reference, "IRR", debit, credit,
                        encrypt_payload(payload), now))
             c.execute("INSERT INTO journal_lines VALUES(?,?,?,?,?,?,?)",
-                      (user, journal_id, 1, debit_account,
-                       body.amount if kind == "SALES" else 0,
-                       body.amount if kind == "PURCHASE" else 0, description))
+                      (user, journal_id, 1, debit_account, body.amount, 0, description))
             c.execute("INSERT INTO journal_lines VALUES(?,?,?,?,?,?,?)",
-                      (user, journal_id, 2, credit_account,
-                       body.amount if kind == "PURCHASE" else 0,
-                       body.amount if kind == "SALES" else 0, description))
+                      (user, journal_id, 2, credit_account, 0, body.amount, description))
             c.execute("INSERT INTO business_settlements VALUES(?,?,?,?,?,?,?,?,?)",
                       (user, settlement_id, body.idempotencyKey, body.orderId,
                        body.amount, body.method, body.reference, journal_id, now))

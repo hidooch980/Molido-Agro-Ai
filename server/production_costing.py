@@ -75,6 +75,12 @@ def register_production_costing_routes(app, db, current_user, decrypt_payload) -
           cost_per_unit TEXT NOT NULL, PRIMARY KEY(run_id,harvest_id),
           FOREIGN KEY(run_id) REFERENCES crop_cost_runs(run_id)
         );
+        CREATE TABLE IF NOT EXISTS greenhouse_harvests (
+          user_id TEXT NOT NULL, harvest_id TEXT NOT NULL, greenhouse_id TEXT NOT NULL,
+          crop_cycle_id TEXT NOT NULL, product_id TEXT NOT NULL, warehouse_id TEXT NOT NULL,
+          quantity REAL NOT NULL, unit_price REAL NOT NULL, payload TEXT NOT NULL,
+          created_at INTEGER NOT NULL, PRIMARY KEY(user_id,harvest_id)
+        );
         """)
 
     def actor(auth):
