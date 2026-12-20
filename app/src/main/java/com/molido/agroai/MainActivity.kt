@@ -422,6 +422,16 @@ private fun ServerPanel(context: android.content.Context) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        OutlinedButton(
+            onClick = {
+                if (ServerConfig.save(context, ServerConfig.DEFAULT_FREE_CLOUD_URL)) {
+                    current = ServerConfig.baseUrl(context)
+                    draft = ""
+                    status = "سرور رایگان ابری (Supabase) فعال شد؛ اکنون می‌توانید حساب بسازید یا وارد شوید."
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("سرور رایگان ابری (Supabase)") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 status = if (ServerConfig.save(context, draft)) {

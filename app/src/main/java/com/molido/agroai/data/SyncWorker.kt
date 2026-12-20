@@ -110,7 +110,7 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val operations = JSONArray()
         for ((_, entry) in batch) operations.put(entry)
         val body = JSONObject().put("operations", operations).toString()
-        val response = JSONObject(request("$base/v1/sync/push", token, body))
+        val response = JSONObject(request(ServerConfig.endpoint(base, "/v1/sync/push"), token, body))
         val results = response.optJSONArray("results") ?: JSONArray()
         val byKey = HashMap<String, JSONObject>(results.length())
         for (index in 0 until results.length()) {
@@ -162,7 +162,7 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         while (rounds < MAX_PULL_ROUNDS) {
             val pageStartCursor = newestCursor
             val body = JSONObject().put("cursor", newestCursor).put("limit", PULL_PAGE_SIZE).toString()
-            val response = JSONObject(request("$base/v1/sync/pull", token, body))
+            val response = JSONObject(request(ServerConfig.endpoint(base, "/v1/sync/pull"), token, body))
             val changes = response.optJSONArray("changes") ?: JSONArray()
             for (index in 0 until changes.length()) {
                 val change = changes.optJSONObject(index) ?: continue
@@ -233,6 +233,7 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
             readTimeout = 20_000
             doOutput = true
             setRequestProperty("Authorization", "Bearer $token")
+            ServerConfig.applyExtraHeaders(this, endpoint)
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
         try {

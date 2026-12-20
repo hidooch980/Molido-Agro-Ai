@@ -42,13 +42,15 @@ object DiseaseDiagnosisApi {
         if (base.isEmpty()) return@withContext null
         val token = SessionStore(context).accessToken() ?: return@withContext null
         runCatching {
-            val connection = (URL("$base/v1/ai/diagnose/disease").openConnection() as HttpURLConnection).apply {
+            val url = ServerConfig.endpoint(base, "/v1/ai/diagnose/disease")
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 8_000
                 readTimeout = 15_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Authorization", "Bearer $token")
+                ServerConfig.applyExtraHeaders(this, url)
             }
             try {
                 val body = JSONObject()

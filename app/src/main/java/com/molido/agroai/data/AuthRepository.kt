@@ -22,7 +22,7 @@ class AuthRepository(context: Context) {
         val token = session.accessToken()
         if (token != null) {
             withContext(Dispatchers.IO) {
-                runCatching { send("POST", "${ServerConfig.baseUrl(appContext)}/v1/auth/logout", token, null) }
+                runCatching { send("POST", ServerConfig.endpoint(ServerConfig.baseUrl(appContext), "/v1/auth/logout"), token, null) }
             }
         }
         session.clear()
@@ -33,7 +33,7 @@ class AuthRepository(context: Context) {
         val token = session.accessToken() ?: return@withContext null
         val base = ServerConfig.baseUrl(appContext)
         if (!base.startsWith("http")) return@withContext null
-        val response = runCatching { send("GET", "$base/v1/auth/me", token, null) }.getOrNull()
+        val response = runCatching { send("GET", ServerConfig.endpoint(base, "/v1/auth/me"), token, null) }.getOrNull()
             ?: return@withContext null
         val role = AccountRole.parse(JSONObject(response).optString("role"))
         session.saveRole(role?.wire)
@@ -54,7 +54,7 @@ class AuthRepository(context: Context) {
             .put("currentPassword", currentPassword)
             .put("newPassword", newPassword)
             .toString()
-        send("POST", "$base/v1/auth/password", token, body)
+        send("POST", ServerConfig.endpoint(base, "/v1/auth/password"), token, body)
     }
 
     private suspend fun authenticate(action: String, username: String, password: String) {
@@ -63,7 +63,7 @@ class AuthRepository(context: Context) {
         val base = ServerConfig.baseUrl(appContext)
         require(base.startsWith("https://") || base.startsWith("http://")) { "سروری تنظیم نشده است؛ آدرس سرور همگام‌سازی را در بخش «اتصال به سرور» وارد کنید." }
         val body = JSONObject().put("username", username).put("password", password).toString()
-        val response = withContext(Dispatchers.IO) { send("POST", "$base/v1/auth/$action", null, body) }
+        val response = withContext(Dispatchers.IO) { send("POST", ServerConfig.endpoint(base, "/v1/auth/$action"), null, body) }
         val json = JSONObject(response)
         val userId = json.getString("userId")
         AgroDatabaseProvider.get(appContext).bindToAccount(userId)
@@ -80,6 +80,7 @@ class AuthRepository(context: Context) {
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
+            ServerConfig.applyExtraHeaders(this, url)
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 doOutput = true

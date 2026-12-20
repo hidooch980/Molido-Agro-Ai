@@ -247,9 +247,10 @@ private fun SensorHistoryChart(title: String, points: List<SensorHistoryPoint>, 
 
 private fun fetchGreenhouseSensorStatus(base: String, token: String, greenhouseId: String): GreenhouseSensorStatus {
     val encodedId = java.net.URLEncoder.encode(greenhouseId, "UTF-8")
-    val connection = (URL("$base/v1/sensors/greenhouses/$encodedId/status").openConnection() as HttpURLConnection).apply {
+    val url = ServerConfig.endpoint(base, "/v1/sensors/greenhouses/$encodedId/status")
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"; instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 15_000
-        setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("Accept", "application/json")
+        setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("Accept", "application/json"); ServerConfig.applyExtraHeaders(this, url)
     }
     try {
         val code = connection.responseCode
@@ -267,9 +268,10 @@ private fun fetchGreenhouseSensorStatus(base: String, token: String, greenhouseI
 
 private fun fetchGreenhouseSensorHistory(base: String, token: String, greenhouseId: String): List<SensorHistoryPoint> {
     val encodedId = java.net.URLEncoder.encode(greenhouseId, "UTF-8")
-    val connection = (URL("$base/v1/sensors/greenhouses/$encodedId/readings?limit=48").openConnection() as HttpURLConnection).apply {
+    val url = ServerConfig.endpoint(base, "/v1/sensors/greenhouses/$encodedId/readings?limit=48")
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"; instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 15_000
-        setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("Accept", "application/json")
+        setRequestProperty("Authorization", "Bearer $token"); setRequestProperty("Accept", "application/json"); ServerConfig.applyExtraHeaders(this, url)
     }
     try {
         val code = connection.responseCode
