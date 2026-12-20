@@ -35,8 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val DiagnosisPanelColor = Color(0xFF1B2C23)
-private val DiagnosisMuted = Color(0xFFB8C8BE)
+private val DiagnosisPanelColor = Color(0xFFFFFFFF)
+private val DiagnosisMuted = Color(0xFF5F6F66)
 private val DiagnosisCrops = listOf("cucumber", "tomato", "pepper", "strawberry")
 
 /** Rule-based symptom triage with an optional server-side IPM enrichment. */
@@ -59,7 +59,7 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("تشخیص بیماری بر اساس نشانه‌ها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("تشخیص بیماری بر اساس نشانه‌ها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "این ارزیابی قاعده‌محور است، نه مدل یادگیری ماشین؛ نتیجه فقط راهنمای مدیریت تلفیقی (IPM) است و جای بررسی کارشناس را نمی‌گیرد.",
                 style = MaterialTheme.typography.bodySmall,
@@ -169,15 +169,15 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
             Text(status, color = DiagnosisMuted, style = MaterialTheme.typography.bodySmall)
             val current = report
             if (current != null) {
-                Text(current.condition, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(current.condition, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     "ضریب اطمینان: ${(current.confidence * 100).toInt()}٪" + if (current.isConfident) "" else " (کمتر از حد قابل اتکا)",
                     color = DiagnosisMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
-                Text(current.symptoms, color = Color.White, style = MaterialTheme.typography.bodySmall)
-                for (item in current.culturalRecommendations) Text("• $item", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                for (item in current.biologicalRecommendations) Text("• $item", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Text(current.symptoms, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+                for (item in current.culturalRecommendations) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+                for (item in current.biologicalRecommendations) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
                 Text(current.safetyWarning, color = Color(0xFFFFD79A), style = MaterialTheme.typography.bodySmall)
                 if (current.requiresExpertReview) {
                     Text("این بیماری در سطح پرخطر است؛ تصمیم نهایی باید با کارشناس گیاه‌پزشکی باشد.", color = Color(0xFFFFD79A), style = MaterialTheme.typography.bodySmall)
@@ -185,14 +185,14 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
             }
             val remote = advice
             if (remote != null) {
-                Text("توصیه سرور (${remote.riskLevel})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("توصیه سرور (${remote.riskLevel})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 val climate = listOfNotNull(
                     remote.temperatureCelsius?.let { "دمای ثبت‌شده: ${it}°C" },
                     remote.humidityPercent?.let { "رطوبت ثبت‌شده: ${it}٪" }
                 ).joinToString(" • ")
                 if (climate.isNotEmpty()) Text(climate, color = DiagnosisMuted, style = MaterialTheme.typography.bodySmall)
-                for (item in remote.culturalControls) Text("• $item", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                for (item in remote.biologicalControls) Text("• $item", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                for (item in remote.culturalControls) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+                for (item in remote.biologicalControls) Text("• $item", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
                 if (remote.safetyAdvisory.isNotEmpty()) Text(remote.safetyAdvisory, color = Color(0xFFFFD79A), style = MaterialTheme.typography.bodySmall)
             }
             if (adviceNote.isNotEmpty()) Text(adviceNote, color = DiagnosisMuted, style = MaterialTheme.typography.bodySmall)

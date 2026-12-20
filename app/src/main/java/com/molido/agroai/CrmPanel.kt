@@ -36,10 +36,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-private val CrmPanelColor = Color(0xFF1B2C23)
-private val CrmMuted = Color(0xFFB8C8BE)
-private val CrmWarning = Color(0xFFF0C36D)
-private val CrmPositive = Color(0xFF9BE0B1)
+private val CrmPanelColor = Color(0xFFFFFFFF)
+private val CrmMuted = Color(0xFF5F6F66)
+private val CrmWarning = Color(0xFF8A5A00)
+private val CrmPositive = Color(0xFF1B6B4A)
 
 private val LeadStageLabels = mapOf(
     "NEW" to "جدید",

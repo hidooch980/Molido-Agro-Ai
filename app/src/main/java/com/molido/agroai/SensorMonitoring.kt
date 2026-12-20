@@ -79,12 +79,12 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
         Button(onClick = { refresh() }, enabled = !loading && greenhouses.isNotEmpty()) {
             Text(if (loading) "در حال دریافت..." else "به‌روزرسانی وضعیت و تاریخچه")
         }
-        Text(message, color = Color(0xFF9BE0B1))
+        Text(message, color = Color(0xFF1B6B4A))
         if (greenhouses.isEmpty()) Text("ابتدا گلخانه‌ها را در بخش گلخانه ثبت کنید.")
         greenhouses.forEach { greenhouse ->
             val status = statuses[greenhouse.id]
             val history = histories[greenhouse.id].orEmpty()
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2C23))) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFFFF))) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(greenhouse.name, style = MaterialTheme.typography.titleMedium)
                     val stateLabel = when (status?.state) {
@@ -95,7 +95,7 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
                         "ERROR" -> "خطا در دریافت وضعیت"
                         else -> "وضعیت هنوز دریافت نشده"
                     }
-                    Text(stateLabel, color = if (status?.state == "ONLINE") Color(0xFF9BE0B1) else Color(0xFFFFD180))
+                    Text(stateLabel, color = if (status?.state == "ONLINE") Color(0xFF1B6B4A) else Color(0xFF8A5A00))
                     if (status?.temperature != null && status.humidity != null) {
                         Text("دما: ${status.temperature} °C")
                         Text("رطوبت نسبی: ${status.humidity} %")
@@ -108,9 +108,9 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
                             "HUMIDITY_TOO_LOW" -> "رطوبت کمتر از حد تنظیم‌شده"
                             "HUMIDITY_TOO_HIGH" -> "رطوبت بیشتر از حد تنظیم‌شده"
                             else -> alert
-                        }, color = Color(0xFFFFAB91))
+                        }, color = Color(0xFFB3261E))
                     }
-                    status?.error?.let { Text(it, color = Color(0xFFFFAB91)) }
+                    status?.error?.let { Text(it, color = Color(0xFFB3261E)) }
                     if (history.isNotEmpty()) {
                         Text("تاریخچه ${history.size} اندازه‌گیری اخیر", style = MaterialTheme.typography.titleSmall)
                         SensorHistoryChart("دما (°C)", history, { it.temperature }, Color(0xFFFFB74D))
@@ -207,7 +207,7 @@ private fun ManualReadingForm(
                 modifier = Modifier.weight(1f)
             ) { Text("بستن") }
         }
-        if (status.isNotEmpty()) Text(status, color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+        if (status.isNotEmpty()) Text(status, color = Color(0xFF8A5A00), style = MaterialTheme.typography.bodySmall)
     }
 }
 
