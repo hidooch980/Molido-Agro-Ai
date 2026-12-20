@@ -19,7 +19,7 @@ object ServerHttp {
         headers: Map<String, String> = emptyMap(),
     ): String {
         val base = ServerConfig.baseUrl(context)
-        check(base.startsWith("http")) { "سرور همگام‌سازی تنظیم نشده است؛ آدرس آن را در بخش «اتصال به سرور» وارد کنید." }
+        check(base.startsWith("http")) { "سرور همگام‌سازی در دسترس نیست." }
         val token = SessionStore(context).accessToken()
             ?: throw IllegalStateException("برای این کار باید وارد حساب شوید.")
         val url = ServerConfig.endpoint(base, path)

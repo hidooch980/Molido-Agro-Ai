@@ -22,8 +22,11 @@ object ServerConfig {
     fun saved(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_BASE_URL, "").orEmpty()
 
-    fun baseUrl(context: Context): String =
-        (saved(context).ifBlank { BuildConfig.SYNC_BASE_URL.trim() }).trimEnd('/')
+    fun baseUrl(context: Context): String = resolveBaseUrl(saved(context), BuildConfig.SYNC_BASE_URL)
+
+    /** Saved override, else the CI-baked URL, else the free managed Supabase cloud endpoint. */
+    fun resolveBaseUrl(saved: String, buildConfigUrl: String): String =
+        saved.trim().ifBlank { buildConfigUrl.trim().ifBlank { DEFAULT_FREE_CLOUD_URL } }.trimEnd('/')
 
     /**
      * Accepts "example.com" or an HTTPS URL with an optional clean base path (such as a Supabase
