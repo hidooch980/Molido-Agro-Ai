@@ -17,28 +17,81 @@ class MainActivityUiTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    private fun waitForAuthOrDashboard() {
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("ورود با حساب محلی (حالت آفلاین)").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("وضعیت کلی مزرعه").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun ensureLockedOnAuthGate() {
+        waitForAuthOrDashboard()
+        val onDashboard = composeRule.onAllNodesWithText("وضعیت کلی مزرعه").fetchSemanticsNodes().isNotEmpty()
+        if (onDashboard) {
+            composeRule.onNodeWithText("خروج از حساب").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                composeRule.onAllNodesWithText("ورود با حساب محلی (حالت آفلاین)").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
     private fun waitForDashboardReady() {
+        waitForAuthOrDashboard()
+        val onAuthGate = composeRule.onAllNodesWithText("ورود با حساب محلی (حالت آفلاین)").fetchSemanticsNodes().isNotEmpty()
+        if (onAuthGate) {
+            composeRule.onNodeWithText("ورود با حساب محلی (حالت آفلاین)").performScrollTo().performClick()
+        }
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("وضعیت کلی مزرعه").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
-    fun dashboardAndNavigationRenderInPersian() {
+    fun authGateLocksAppUntilSignInAndShowsValidation() {
+        ensureLockedOnAuthGate()
         composeRule.onNodeWithText("مولیدو آگرو").assertIsDisplayed()
+        composeRule.onNodeWithText("ورود به حساب").performScrollTo().assertIsDisplayed()
+        // No app data or tabs are visible before sign-in
+        assertTrue(composeRule.onAllNodesWithText("وضعیت کلی مزرعه").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("مالی و فروش").fetchSemanticsNodes().isEmpty())
+
+        // Validation on Create Account tab
+        composeRule.onNodeWithText("ساخت حساب").performScrollTo().performClick()
+        composeRule.onNodeWithText("ساخت حساب رایگان").performScrollTo().performClick()
+        composeRule.onNodeWithText("نام کاربری باید ۳ تا ۶۴ نویسه", substring = true)
+            .performScrollTo().assertIsDisplayed()
+
+        // Invite code tab is available on AuthGate
+        composeRule.onNodeWithText("کد دعوت").performScrollTo().performClick()
+        composeRule.onNodeWithText("عضویت با کد دعوت").performScrollTo().assertIsDisplayed()
+
+        // Sign in locally unlocks full 4-tab app
+        composeRule.onNodeWithText("ورود").performScrollTo().performClick()
+        composeRule.onNodeWithText("ورود با حساب محلی (حالت آفلاین)").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("وضعیت کلی مزرعه").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("خانه").assertIsDisplayed()
         composeRule.onNodeWithText("گلخانه").assertIsDisplayed()
         composeRule.onNodeWithText("کشت").assertIsDisplayed()
         composeRule.onNodeWithText("مالی و فروش").assertIsDisplayed()
-        composeRule.onNodeWithText("مدیریت هوشمند کشاورزی و گلخانه").assertIsDisplayed()
+        composeRule.onNodeWithText("تیم و دعوت زیرمجموعه").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun createAccountButtonShowsValidationInsteadOfAppearingUnresponsive() {
+    fun greenhouseCultivationTypeAndPrimaryCropAreSavedAndDisplayed() {
         waitForDashboardReady()
-        composeRule.onNodeWithText("ساخت حساب").performScrollTo().performClick()
-        composeRule.onNodeWithText("نام کاربری باید ۳ تا ۶۴ نویسه", substring = true)
-            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("گلخانه").performClick()
+        composeRule.onNodeWithText("ثبت گلخانه جدید").performScrollTo().performClick()
+        composeRule.onNodeWithText("نام گلخانه").performScrollTo().performTextInput("گلخانه تست هیدوچ")
+        composeRule.onNodeWithText("مساحت (۱۰۰۰ تا ۵۰۰۰ مترمربع)").performScrollTo().performTextInput("2500")
+        composeRule.onNodeWithText("هیدروپونیک").performScrollTo().performClick()
+        composeRule.onNodeWithText("گوجه‌فرنگی").performScrollTo().performClick()
+        composeRule.onNodeWithText("ذخیره گلخانه").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText("هیدروپونیک · گوجه‌فرنگی").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("هیدروپونیک · گوجه‌فرنگی").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -53,26 +106,21 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun greenhouseWeatherCardAndLocationPickerWork() {
+    fun greenhouseWeatherCardDefaultsToHidoochAndLocationPickerWorks() {
         waitForDashboardReady()
         composeRule.onNodeWithText("آب‌وهوای محل گلخانه").performScrollTo().assertIsDisplayed()
-        val hasPick = composeRule.onAllNodesWithText("انتخاب لوکیشن").fetchSemanticsNodes().isNotEmpty()
-        if (hasPick) {
-            composeRule.onNodeWithText("انتخاب لوکیشن").performScrollTo().performClick()
-        } else {
-            composeRule.onNodeWithText("تغییر لوکیشن").performScrollTo().performClick()
-        }
-        composeRule.onNodeWithText("انتخاب لوکیشن محل گلخانه").assertIsDisplayed()
-        composeRule.onNodeWithText("هیدوچ، سیستان و بلوچستان").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText("هیدوچ، سیستان و بلوچستان").fetchSemanticsNodes().isNotEmpty()
-        }
         composeRule.onNodeWithText("هیدوچ، سیستان و بلوچستان").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("تغییر لوکیشن").performScrollTo().performClick()
+        composeRule.onNodeWithText("انتخاب لوکیشن محل گلخانه").assertIsDisplayed()
+        composeRule.onNodeWithText("جیرفت، کرمان").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText("جیرفت، کرمان").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("گلخانه").performClick()
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithText("آب‌وهوای محل گلخانه").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("هیدوچ، سیستان و بلوچستان").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("جیرفت، کرمان").performScrollTo().assertIsDisplayed()
     }
 
     @Test

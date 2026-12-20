@@ -140,6 +140,10 @@ def init_db():
             c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'OWNER'")
         if "tokens_valid_after" not in user_columns:
             c.execute("ALTER TABLE users ADD COLUMN tokens_valid_after REAL NOT NULL DEFAULT 0")
+        if "workspace_owner_id" not in user_columns:
+            c.execute("ALTER TABLE users ADD COLUMN workspace_owner_id TEXT")
+        if "team_role_label" not in user_columns:
+            c.execute("ALTER TABLE users ADD COLUMN team_role_label TEXT NOT NULL DEFAULT ''")
 init_db()
 
 BACKUP_SUFFIX = ".sqlite3"
@@ -503,9 +507,9 @@ def me(authorization: str | None = Header(default=None)):
     """Describe the signed-in account, including the role that gates approvals."""
     uid = current_user(authorization)
     with db() as c:
-        row = c.execute("SELECT id,username,role,created_at FROM users WHERE id=?", (uid,)).fetchone()
+        row = c.execute("SELECT id,username,role,created_at,workspace_owner_id,team_role_label FROM users WHERE id=?", (uid,)).fetchone()
     if row is None: raise HTTPException(401, "Account no longer exists")
-    return {"userId": row["id"], "username": row["username"], "role": row["role"], "createdAt": row["created_at"]}
+    return {"userId": row["id"], "username": row["username"], "role": row["role"], "teamRole": row["team_role_label"], "workspaceOwnerId": row["workspace_owner_id"], "createdAt": row["created_at"]}
 
 def require_admin(token: str | None) -> None:
     if not ADMIN_TOKEN: raise HTTPException(503, "Admin API is not configured")
@@ -681,3 +685,6 @@ register_advanced_inventory_control_routes(app, db, current_user, decrypt_payloa
 
 from ai_diagnostics_api import register_ai_diagnostics_routes
 register_ai_diagnostics_routes(app, db, current_user, decrypt_payload)
+
+from invites_api import register_invite_routes
+register_invite_routes(app, db, current_user, password_hash, token_for, TOKEN_TTL, ensure_auth_configured)

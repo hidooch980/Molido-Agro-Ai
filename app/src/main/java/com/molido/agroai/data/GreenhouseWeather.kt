@@ -1,6 +1,7 @@
 package com.molido.agroai.data
 
 import android.content.Context
+import com.molido.agroai.domain.GreenhouseCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -34,8 +35,13 @@ data class DailyForecast(
 
 enum class WeatherAlertKind {
     FROST,
+    COLD_WARNING,
     EXTREME_HEAT,
     HIGH_WIND,
+    IRRIGATION_HIGH,
+    IRRIGATION_REDUCE,
+    IRRIGATION_REMINDER,
+    CULTIVATION_TIP,
 }
 
 data class GreenhouseWeatherAlert(
@@ -56,11 +62,19 @@ data class WeatherSnapshot(
 
 object GreenhouseWeatherEngine {
     const val FROST_THRESHOLD_C = 4.0
-    const val EXTREME_HEAT_THRESHOLD_C = 38.0
-    const val HIGH_WIND_THRESHOLD_KMH = 40.0
+    const val COLD_WARNING_THRESHOLD_C = 6.0
+    const val EXTREME_HEAT_THRESHOLD_C = 36.0
+    const val HIGH_WIND_THRESHOLD_KMH = 35.0
+    const val IRRIGATION_HEAT_THRESHOLD_C = 32.0
+    const val IRRIGATION_DRY_HUMIDITY = 35
+    const val IRRIGATION_WET_HUMIDITY = 80
+    const val IRRIGATION_RAIN_PROB = 60
+    const val IRRIGATION_REMINDER_HOURS = 24L
+
+    val DEFAULT_LOCATION = WeatherLocation("هیدوچ", 27.0017, 62.1181, "سیستان و بلوچستان")
 
     val PRESET_LOCATIONS: List<WeatherLocation> = listOf(
-        WeatherLocation("هیدوچ", 27.0014, 62.1211, "سیستان و بلوچستان"),
+        DEFAULT_LOCATION,
         WeatherLocation("جیرفت", 28.6781, 57.7406, "کرمان"),
         WeatherLocation("کرج", 35.8400, 50.9391, "البرز"),
         WeatherLocation("اصفهان", 32.6546, 51.6680, "اصفهان"),
@@ -109,29 +123,100 @@ object GreenhouseWeatherEngine {
             snapshot.temperatureC,
             snapshot.daily.maxOfOrNull { it.maxTempC } ?: snapshot.temperatureC,
         )
+        val maxPrecip = snapshot.daily.mapNotNull { it.precipitationProbabilityMax }.maxOrNull() ?: 0
 
         if (minTemp <= FROST_THRESHOLD_C) {
             alerts += GreenhouseWeatherAlert(
                 kind = WeatherAlertKind.FROST,
-                title = "هشدار سرمازدگی",
-                advice = "کمینه دما به ${formatNumber(minTemp)}°C می‌رسد؛ گرمایش و درزگیری گلخانه را بررسی کنید.",
+                title = "اخطار سرمازدگی شدید",
+                advice = "کمینه دما به ${formatNumber(minTemp)}°C می‌رسد؛ بخاری و پوشش شبانه گلخانه را آماده کنید.",
+            )
+        } else if (minTemp <= COLD_WARNING_THRESHOLD_C) {
+            alerts += GreenhouseWeatherAlert(
+                kind = WeatherAlertKind.COLD_WARNING,
+                title = "اخطار سردی هوا",
+                advice = "کمینه دما به ${formatNumber(minTemp)}°C می‌رسد؛ درزگیری و دمای شبانه سالن را کنترل کنید.",
             )
         }
         if (maxTemp >= EXTREME_HEAT_THRESHOLD_C) {
             alerts += GreenhouseWeatherAlert(
                 kind = WeatherAlertKind.EXTREME_HEAT,
-                title = "هشدار گرمای شدید — تهویه و سایه‌بان",
+                title = "اخطار گرمای شدید — تهویه و سایه‌بان",
                 advice = "بیشینه دما به ${formatNumber(maxTemp)}°C می‌رسد؛ تهویه، پد و فن و سایه‌بان را فعال کنید.",
+            )
+        }
+        if (snapshot.temperatureC >= IRRIGATION_HEAT_THRESHOLD_C || snapshot.humidityPercent <= IRRIGATION_DRY_HUMIDITY) {
+            alerts += GreenhouseWeatherAlert(
+                kind = WeatherAlertKind.IRRIGATION_HIGH,
+                title = "پیشنهاد و اخطار آبیاری",
+                advice = "دما بالا یا هوا خشک است (رطوبت ${snapshot.humidityPercent}%)؛ نیاز آبی بالاست، نوبت آبیاری و مه‌پاش را بررسی کنید.",
+            )
+        } else if (snapshot.humidityPercent >= IRRIGATION_WET_HUMIDITY || maxPrecip >= IRRIGATION_RAIN_PROB) {
+            alerts += GreenhouseWeatherAlert(
+                kind = WeatherAlertKind.IRRIGATION_REDUCE,
+                title = "اخطار رطوبت بالا و آبیاری",
+                advice = "رطوبت هوا ${snapshot.humidityPercent}% است؛ آبیاری را کمتر و تهویه را بیشتر کنید تا از بیماری‌های قارچی پیشگیری شود.",
             )
         }
         if (snapshot.windSpeedKmh >= HIGH_WIND_THRESHOLD_KMH) {
             alerts += GreenhouseWeatherAlert(
                 kind = WeatherAlertKind.HIGH_WIND,
-                title = "هشدار باد شدید — بررسی پوشش گلخانه",
-                advice = "سرعت باد ${formatNumber(snapshot.windSpeedKmh)} کم/س است؛ پوشش و دریچه‌های گلخانه را مهار کنید.",
+                title = "اخطار باد شدید — بررسی پوشش گلخانه",
+                advice = "سرعت باد ${formatNumber(snapshot.windSpeedKmh)} کم/س است؛ دریچه‌ها و پلاستیک گلخانه را بررسی و مهار کنید.",
             )
         }
         return alerts
+    }
+
+    fun computeSmartRecommendations(
+        snapshot: WeatherSnapshot?,
+        greenhouses: List<GreenhouseEntity>,
+        activities: List<FarmActivityEntity>,
+        nowEpochMillis: Long = System.currentTimeMillis(),
+    ): List<GreenhouseWeatherAlert> {
+        val tips = mutableListOf<GreenhouseWeatherAlert>()
+        if (greenhouses.isNotEmpty()) {
+            val cutoff = nowEpochMillis - IRRIGATION_REMINDER_HOURS * 3_600_000L
+            val hasRecentIrrigation = activities.any {
+                it.type.equals("IRRIGATION", ignoreCase = true) && it.occurredAtEpochMillis >= cutoff
+            }
+            if (!hasRecentIrrigation) {
+                tips += GreenhouseWeatherAlert(
+                    kind = WeatherAlertKind.IRRIGATION_REMINDER,
+                    title = "یادآوری آبیاری گلخانه",
+                    advice = "در ۲۴ ساعت گذشته عملیات آبیاری ثبت نشده است؛ وضعیت رطوبت بستر گلخانه‌ها را بررسی و در صورت انجام ثبت کنید.",
+                )
+            }
+        }
+        if (snapshot != null && greenhouses.isNotEmpty()) {
+            val hasSoilless = greenhouses.any { GreenhouseCatalog.isSoilless(it.cultivationMethod) }
+            val hasSoil = greenhouses.any { !GreenhouseCatalog.isSoilless(it.cultivationMethod) }
+            if (hasSoilless && snapshot.temperatureC >= 28.0) {
+                tips += GreenhouseWeatherAlert(
+                    kind = WeatherAlertKind.CULTIVATION_TIP,
+                    title = "پیشنهاد کشت هیدروپونیک / کوکوپیت",
+                    advice = "به‌دلیل گرمای هوا (${formatNumber(snapshot.temperatureC)}°C)، مقدار EC، pH و دمای محلول غذایی را کنترل کنید.",
+                )
+            }
+            if (hasSoil && (snapshot.temperatureC >= 30.0 || snapshot.humidityPercent <= IRRIGATION_DRY_HUMIDITY)) {
+                tips += GreenhouseWeatherAlert(
+                    kind = WeatherAlertKind.CULTIVATION_TIP,
+                    title = "پیشنهاد کشت خاکی",
+                    advice = "رطوبت عمق ریشه را بررسی کرده و نوبت آبیاری را ترجیحاً در ساعات خنک صبح یا عصر انجام دهید.",
+                )
+            }
+            val crops = greenhouses.mapNotNull { it.primaryCrop.trim().takeIf(String::isNotBlank) }.distinct()
+            val minTemp = minOf(snapshot.temperatureC, snapshot.daily.minOfOrNull { it.minTempC } ?: snapshot.temperatureC)
+            val maxTemp = maxOf(snapshot.temperatureC, snapshot.daily.maxOfOrNull { it.maxTempC } ?: snapshot.temperatureC)
+            if (crops.isNotEmpty() && (minTemp <= COLD_WARNING_THRESHOLD_C || maxTemp >= EXTREME_HEAT_THRESHOLD_C)) {
+                tips += GreenhouseWeatherAlert(
+                    kind = WeatherAlertKind.CULTIVATION_TIP,
+                    title = "پیشنهاد مراقبت از محصول (${crops.take(2).joinToString("، ")})",
+                    advice = "نوسان شدید دما می‌تواند به گل‌دهی و تشکیل میوه آسیب بزند؛ دمای شب و روز سالن را متعادل نگه دارید.",
+                )
+            }
+        }
+        return tips
     }
 
     fun parseForecastJson(
@@ -264,13 +349,13 @@ object GreenhouseWeatherStore {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun savedLocation(context: Context): WeatherLocation? {
+    fun savedLocation(context: Context): WeatherLocation {
         val p = prefs(context)
         val name = p.getString(KEY_LOC_NAME, null)?.trim().orEmpty()
-        if (name.isEmpty()) return null
-        val lat = p.getString(KEY_LOC_LAT, null)?.toDoubleOrNull() ?: return null
-        val lon = p.getString(KEY_LOC_LON, null)?.toDoubleOrNull() ?: return null
-        if (!GreenhouseWeatherEngine.isValidCoordinates(lat, lon)) return null
+        if (name.isEmpty()) return GreenhouseWeatherEngine.DEFAULT_LOCATION
+        val lat = p.getString(KEY_LOC_LAT, null)?.toDoubleOrNull() ?: return GreenhouseWeatherEngine.DEFAULT_LOCATION
+        val lon = p.getString(KEY_LOC_LON, null)?.toDoubleOrNull() ?: return GreenhouseWeatherEngine.DEFAULT_LOCATION
+        if (!GreenhouseWeatherEngine.isValidCoordinates(lat, lon)) return GreenhouseWeatherEngine.DEFAULT_LOCATION
         val region = p.getString(KEY_LOC_REGION, "").orEmpty()
         return WeatherLocation(name = name, latitude = lat, longitude = lon, region = region)
     }
@@ -293,7 +378,7 @@ object GreenhouseWeatherStore {
     }
 
     fun cachedSnapshot(context: Context): WeatherSnapshot? {
-        val loc = savedLocation(context) ?: return null
+        val loc = savedLocation(context)
         val p = prefs(context)
         val json = p.getString(KEY_CACHED_JSON, null) ?: return null
         val fetchedAt = p.getLong(KEY_CACHED_AT, 0L)

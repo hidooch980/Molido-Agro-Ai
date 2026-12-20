@@ -128,4 +128,60 @@ class GreenhouseWeatherTest {
         assertTrue(url.contains("longitude=62.1211"))
         assertTrue(url.contains("forecast_days=3"))
     }
+
+    @Test
+    fun defaultLocationIsHidoochAndSmartAdvisoriesWork() {
+        assertEquals("هیدوچ", GreenhouseWeatherEngine.DEFAULT_LOCATION.name)
+        assertEquals("سیستان و بلوچستان", GreenhouseWeatherEngine.DEFAULT_LOCATION.region)
+        assertEquals(27.0017, GreenhouseWeatherEngine.DEFAULT_LOCATION.latitude, 0.001)
+        assertEquals(62.1181, GreenhouseWeatherEngine.DEFAULT_LOCATION.longitude, 0.001)
+
+        // Cold warning (5°C) + high humidity irrigation reduction
+        val coldWet = WeatherSnapshot(
+            location = GreenhouseWeatherEngine.DEFAULT_LOCATION,
+            temperatureC = 12.0,
+            humidityPercent = 85,
+            windSpeedKmh = 10.0,
+            weatherCode = 61,
+            daily = listOf(DailyForecast("2026-12-21", 61, 5.0, 18.0, 70)),
+            fetchedAtEpochMillis = 1000L,
+        )
+        val coldAlerts = GreenhouseWeatherEngine.computeAlerts(coldWet).map { it.kind }
+        assertTrue(WeatherAlertKind.COLD_WARNING in coldAlerts)
+        assertTrue(WeatherAlertKind.IRRIGATION_REDUCE in coldAlerts)
+
+        // Hot & dry irrigation + cultivation-aware recommendations + 24h irrigation reminder
+        val hotDry = WeatherSnapshot(
+            location = GreenhouseWeatherEngine.DEFAULT_LOCATION,
+            temperatureC = 34.0,
+            humidityPercent = 25,
+            windSpeedKmh = 38.0,
+            weatherCode = 0,
+            daily = listOf(DailyForecast("2026-07-01", 0, 22.0, 39.0, 0)),
+            fetchedAtEpochMillis = 1000L,
+        )
+        val hotAlerts = GreenhouseWeatherEngine.computeAlerts(hotDry).map { it.kind }
+        assertTrue(WeatherAlertKind.EXTREME_HEAT in hotAlerts)
+        assertTrue(WeatherAlertKind.IRRIGATION_HIGH in hotAlerts)
+        assertTrue(WeatherAlertKind.HIGH_WIND in hotAlerts)
+
+        val greenhouses = listOf(
+            GreenhouseEntity(
+                id = "gh-1",
+                name = "گلخانه هیدوچ",
+                areaSquareMeters = 2000.0,
+                location = "هیدوچ",
+                cultivationMethod = "هیدروپونیک",
+                primaryCrop = "گوجه‌فرنگی",
+            )
+        )
+        val recs = GreenhouseWeatherEngine.computeSmartRecommendations(
+            snapshot = hotDry,
+            greenhouses = greenhouses,
+            activities = emptyList(),
+            nowEpochMillis = 100_000_000L,
+        ).map { it.kind }
+        assertTrue(WeatherAlertKind.IRRIGATION_REMINDER in recs)
+        assertTrue(WeatherAlertKind.CULTIVATION_TIP in recs)
+    }
 }

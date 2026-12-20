@@ -38,10 +38,14 @@ class SyncProjector(private val database: AgroDatabase) {
         fun nullableDouble(key: String): Double? = if (present(key)) payload.getDouble(key) else null
         when (entityType) {
             "greenhouse" -> database.greenhouseDao().upsert(GreenhouseEntity(
-                entityId, payload.getString("name"), payload.getDouble("areaSquareMeters"),
-                payload.optString("location"), payload.optString("cultivationMethod", "SOIL"),
-                payload.optLong("createdAtEpochMillis", System.currentTimeMillis()),
-                payload.optBoolean("isActive", true)
+                id = entityId,
+                name = payload.getString("name"),
+                areaSquareMeters = payload.getDouble("areaSquareMeters"),
+                location = payload.optString("location"),
+                cultivationMethod = payload.optString("cultivationMethod", "خاکی"),
+                primaryCrop = payload.optString("primaryCrop", ""),
+                createdAtEpochMillis = payload.optLong("createdAtEpochMillis", System.currentTimeMillis()),
+                isActive = payload.optBoolean("isActive", true)
             ))
             "crop_cycle" -> database.cropCycleDao().upsert(CropCycleEntity(
                 entityId, payload.getString("greenhouseId"), payload.getString("cropCode"),

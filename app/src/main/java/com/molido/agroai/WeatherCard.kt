@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.molido.agroai.data.FarmActivityEntity
+import com.molido.agroai.data.GreenhouseEntity
 import com.molido.agroai.data.GreenhouseWeatherAlert
 import com.molido.agroai.data.GreenhouseWeatherEngine
 import com.molido.agroai.data.GreenhouseWeatherStore
@@ -71,6 +73,8 @@ import kotlinx.coroutines.withContext
 fun GreenhouseWeatherCard(
     context: Context,
     revision: Int = 0,
+    greenhouses: List<GreenhouseEntity> = emptyList(),
+    activities: List<FarmActivityEntity> = emptyList(),
     onWeatherChanged: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -115,6 +119,10 @@ fun GreenhouseWeatherCard(
     val alerts = remember(activeSnapshot) {
         activeSnapshot?.let { GreenhouseWeatherEngine.computeAlerts(it) }.orEmpty()
     }
+    val recommendations = remember(activeSnapshot, greenhouses, activities) {
+        GreenhouseWeatherEngine.computeSmartRecommendations(activeSnapshot, greenhouses, activities)
+    }
+    val allAdvisories = remember(alerts, recommendations) { alerts + recommendations }
 
     AgroCard(
         modifier = modifier,
@@ -253,10 +261,19 @@ fun GreenhouseWeatherCard(
             }
         } else if (activeSnapshot == null) {
             Text(
-                text = if (loading) "در حال دریافت آب‌وهوای زنده..." else "هنوز اطلاعات آب‌وهوا برای این لوکیشن ذخیره نشده است. روی دکمه بروزرسانی بزنید.",
+                text = if (loading) "در حال دریافت آب‌وهوای زنده هیدوچ / محل گلخانه..." else "هنوز اطلاعات آب‌وهوا ذخیره نشده است؛ روی دکمه بروزرسانی بزنید.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AgroMuted,
             )
+            if (recommendations.isNotEmpty()) {
+                Text(
+                    text = "پیشنهادهای هوشمند گلخانه",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = AgroOnSurface,
+                )
+                recommendations.forEach { tip -> WeatherAlertBanner(tip) }
+            }
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -292,8 +309,16 @@ fun GreenhouseWeatherCard(
                 }
             }
 
-            alerts.forEach { alert ->
-                WeatherAlertBanner(alert)
+            if (allAdvisories.isNotEmpty()) {
+                Text(
+                    text = "هشدارها و پیشنهادهای هوشمند گلخانه",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = AgroOnSurface,
+                )
+                allAdvisories.forEach { alert ->
+                    WeatherAlertBanner(alert)
+                }
             }
 
             if (activeSnapshot.daily.isNotEmpty()) {
@@ -413,11 +438,20 @@ private fun WeatherMetricPill(icon: ImageVector, label: String) {
 private fun WeatherAlertBanner(alert: GreenhouseWeatherAlert) {
     val bg = when (alert.kind) {
         WeatherAlertKind.FROST, WeatherAlertKind.EXTREME_HEAT -> AgroErrorContainer
-        WeatherAlertKind.HIGH_WIND -> AgroWarningContainer
+        WeatherAlertKind.COLD_WARNING, WeatherAlertKind.HIGH_WIND, WeatherAlertKind.IRRIGATION_REDUCE -> AgroWarningContainer
+        WeatherAlertKind.IRRIGATION_HIGH, WeatherAlertKind.IRRIGATION_REMINDER, WeatherAlertKind.CULTIVATION_TIP -> AgroPrimaryContainer
     }
     val fg = when (alert.kind) {
         WeatherAlertKind.FROST, WeatherAlertKind.EXTREME_HEAT -> AgroError
-        WeatherAlertKind.HIGH_WIND -> AgroWarning
+        WeatherAlertKind.COLD_WARNING, WeatherAlertKind.HIGH_WIND, WeatherAlertKind.IRRIGATION_REDUCE -> AgroWarning
+        WeatherAlertKind.IRRIGATION_HIGH, WeatherAlertKind.IRRIGATION_REMINDER, WeatherAlertKind.CULTIVATION_TIP -> AgroPrimary
+    }
+    val icon = when (alert.kind) {
+        WeatherAlertKind.FROST, WeatherAlertKind.COLD_WARNING -> Icons.Rounded.AcUnit
+        WeatherAlertKind.HIGH_WIND -> Icons.Rounded.Air
+        WeatherAlertKind.IRRIGATION_HIGH, WeatherAlertKind.IRRIGATION_REDUCE, WeatherAlertKind.IRRIGATION_REMINDER -> Icons.Rounded.WaterDrop
+        WeatherAlertKind.CULTIVATION_TIP -> Icons.Rounded.WbSunny
+        WeatherAlertKind.EXTREME_HEAT -> Icons.Rounded.WarningAmber
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -431,7 +465,7 @@ private fun WeatherAlertBanner(alert: GreenhouseWeatherAlert) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.WarningAmber,
+                imageVector = icon,
                 contentDescription = null,
                 tint = fg,
                 modifier = Modifier.size(18.dp),

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.molido.agroai.data.*
 import com.molido.agroai.domain.CropCatalog
+import com.molido.agroai.domain.GreenhouseCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -155,6 +156,34 @@ private fun AgroApp() {
     var notice by remember { mutableStateOf("") }
     var accountRole by remember { mutableStateOf<AccountRole?>(null) }
 
+    if (!accountStateLoaded) {
+        Surface(modifier = Modifier.fillMaxSize(), color = AgroBackground) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = AgroPrimary)
+                    Text("در حال بررسی وضعیت امنیت حساب...", color = AgroMuted, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        return
+    }
+
+    if (currentUser == null) {
+        AuthGateScreen(
+            context = context,
+            db = db,
+            boundAccount = boundAccount,
+            onAuthenticated = {
+                authRevision += 1
+                scope.launch {
+                    currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
+                    boundAccount = withContext(Dispatchers.IO) { db.appMetadataDao().value("bound_account_id") }
+                }
+            },
+        )
+        return
+    }
+
     Scaffold(
         containerColor = AgroBackground,
         topBar = {
@@ -248,30 +277,14 @@ private fun AgroApp() {
                 }
             }
 
-            if (!accountStateLoaded) {
-                AgroCard {
-                    Text("در حال بررسی وضعیت امنیت حساب...", color = AgroMuted)
-                }
-            } else if (boundAccount != null && currentUser == null) {
-                AgroCard(borderColor = AgroWarning) {
-                    Text(
-                        "اطلاعات این دستگاه به حساب دیگری متصل است. برای مشاهده اطلاعات خصوصی، با همان حساب وارد شوید.",
-                        color = AgroWarning,
-                    )
-                }
-                AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
-                    authRevision += 1
-                    scope.launch {
-                        currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
-                        boundAccount = withContext(Dispatchers.IO) { db.appMetadataDao().value("bound_account_id") }
-                    }
-                }
-            } else {
+            if (true) {
                 when (tab) {
                     Tab.HOME -> {
                         GreenhouseWeatherCard(
                             context = context,
                             revision = weatherRevision,
+                            greenhouses = greenhouses,
+                            activities = activities,
                             onWeatherChanged = { weatherRevision += 1 },
                         )
                         HomeDashboard(
@@ -289,6 +302,11 @@ private fun AgroApp() {
                             onQuickCrop = { tab = Tab.CROP; cropSubTab = CropSubTab.CYCLES; quickCreateTarget = "CROP" },
                             onQuickFinance = { tab = Tab.FINANCE; financeSubTab = FinanceSubTab.FINANCE; quickCreateTarget = "FINANCE" },
                             onQuickDiagnosis = { tab = Tab.GREENHOUSE; greenhouseSubTab = GreenhouseSubTab.DIAGNOSIS },
+                        )
+                        TeamInvitesCard(
+                            context = context,
+                            greenhouses = greenhouses,
+                            authRevision = authRevision,
                         )
                         SyncInboxPanel(context, db)
                         AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
@@ -316,16 +334,32 @@ private fun AgroApp() {
                                 GreenhouseWeatherCard(
                                     context = context,
                                     revision = weatherRevision,
+                                    greenhouses = greenhouses,
+                                    activities = activities,
                                     onWeatherChanged = { weatherRevision += 1 },
                                 )
                                 GreenhousePage(
                                 items = greenhouses,
-                                onSave = { n, a, l ->
+                                onSave = { n, a, l, method, primaryCrop ->
                                     scope.launch {
                                         try {
                                             val id = UUID.randomUUID().toString()
-                                            val item = GreenhouseEntity(id, n.trim(), a, l.trim())
-                                            val payload = JSONObject().put("id", id).put("name", item.name).put("areaSquareMeters", a).put("location", item.location).put("cultivationMethod", item.cultivationMethod).toString()
+                                            val item = GreenhouseEntity(
+                                                id = id,
+                                                name = n.trim(),
+                                                areaSquareMeters = a,
+                                                location = l.trim(),
+                                                cultivationMethod = GreenhouseCatalog.normalizeCultivationMethod(method),
+                                                primaryCrop = primaryCrop.trim(),
+                                            )
+                                            val payload = JSONObject()
+                                                .put("id", id)
+                                                .put("name", item.name)
+                                                .put("areaSquareMeters", a)
+                                                .put("location", item.location)
+                                                .put("cultivationMethod", item.cultivationMethod)
+                                                .put("primaryCrop", item.primaryCrop)
+                                                .toString()
                                             db.insertAndEnqueue(context, "greenhouse", id, payload) { db.greenhouseDao().insert(item) }
                                             notice = "گلخانه ثبت شد؛ تغییر در صف همگام‌سازی محلی قرار گرفت."
                                         } catch (_: Exception) {
@@ -336,7 +370,16 @@ private fun AgroApp() {
                                 onUpdate = { item ->
                                     scope.launch {
                                         try {
-                                            val payload = JSONObject().put("id", item.id).put("name", item.name).put("areaSquareMeters", item.areaSquareMeters).put("location", item.location).put("cultivationMethod", item.cultivationMethod).put("createdAtEpochMillis", item.createdAtEpochMillis).put("isActive", item.isActive).toString()
+                                            val payload = JSONObject()
+                                                .put("id", item.id)
+                                                .put("name", item.name)
+                                                .put("areaSquareMeters", item.areaSquareMeters)
+                                                .put("location", item.location)
+                                                .put("cultivationMethod", item.cultivationMethod)
+                                                .put("primaryCrop", item.primaryCrop)
+                                                .put("createdAtEpochMillis", item.createdAtEpochMillis)
+                                                .put("isActive", item.isActive)
+                                                .toString()
                                             db.updateAndEnqueue(context, "greenhouse", item.id, payload) { db.greenhouseDao().upsert(item) }
                                             notice = "گلخانه ویرایش شد."
                                         } catch (_: Exception) {
@@ -1310,7 +1353,7 @@ private fun AuthPanel(
                         busy = false
                         onAuthChanged()
                     }
-                }) { Text("خروج", color = AgroError) }
+                }) { Text("خروج از حساب", color = AgroError) }
             }
             AnimatedVisibility(visible = showChangePassword) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1341,10 +1384,45 @@ private fun AuthPanel(
 
 private const val LOCAL_PROFILE_PREFIX = "local-"
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OptionChipGroup(
+    label: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = AgroOnSurface)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            options.forEach { opt ->
+                val isSelected = opt == selected
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) AgroPrimaryContainer else AgroSurfaceVariant,
+                    border = BorderStroke(1.dp, if (isSelected) AgroPrimary else AgroOutline),
+                    modifier = Modifier.clickable { onSelect(opt) },
+                ) {
+                    Text(
+                        text = opt,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) AgroPrimary else AgroOnSurface,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun GreenhousePage(
     items: List<GreenhouseEntity>,
-    onSave: (String, Double, String) -> Unit,
+    onSave: (String, Double, String, String, String) -> Unit,
     onUpdate: (GreenhouseEntity) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -1352,6 +1430,8 @@ private fun GreenhousePage(
     var name by remember { mutableStateOf("") }
     var area by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("") }
+    var cultivationType by remember { mutableStateOf(GreenhouseCatalog.DEFAULT_CULTIVATION_TYPE) }
+    var primaryCrop by remember { mutableStateOf(GreenhouseCatalog.PRIMARY_FOOD_CROPS.first()) }
 
     AgroCollapsibleForm(
         addButtonLabel = "ثبت گلخانه جدید",
@@ -1362,10 +1442,25 @@ private fun GreenhousePage(
         AgroField("نام گلخانه", name) { name = it }
         AgroField("مساحت (۱۰۰۰ تا ۵۰۰۰ مترمربع)", area) { area = it }
         AgroField("موقعیت یا توضیحات", location) { location = it }
+        OptionChipGroup(
+            label = "نوع کشت گلخانه",
+            options = GreenhouseCatalog.CULTIVATION_TYPES,
+            selected = cultivationType,
+            onSelect = { cultivationType = it },
+        )
+        OptionChipGroup(
+            label = "محصول اصلی (خوراکی)",
+            options = GreenhouseCatalog.PRIMARY_FOOD_CROPS,
+            selected = primaryCrop,
+            onSelect = { primaryCrop = it },
+        )
         Button(
             onClick = {
-                onSave(name, area.toDouble(), location)
-                name = ""; area = ""; location = ""; showForm = false
+                onSave(name, area.toDouble(), location, cultivationType, primaryCrop)
+                name = ""; area = ""; location = ""
+                cultivationType = GreenhouseCatalog.DEFAULT_CULTIVATION_TYPE
+                primaryCrop = GreenhouseCatalog.PRIMARY_FOOD_CROPS.first()
+                showForm = false
             },
             enabled = name.isNotBlank() && (area.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -1386,10 +1481,19 @@ private fun GreenhousePage(
         var editName by remember(item.id) { mutableStateOf(item.name) }
         var editArea by remember(item.id) { mutableStateOf(item.areaSquareMeters.toString()) }
         var editLocation by remember(item.id) { mutableStateOf(item.location) }
+        var editCultivation by remember(item.id) { mutableStateOf(GreenhouseCatalog.normalizeCultivationMethod(item.cultivationMethod)) }
+        var editPrimaryCrop by remember(item.id) { mutableStateOf(item.primaryCrop.ifBlank { GreenhouseCatalog.PRIMARY_FOOD_CROPS.first() }) }
         AgroCard {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroOnSurface)
                 AgroBadge(text = "${item.areaSquareMeters.asMoney()} مترمربع")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AgroBadge(
+                    text = GreenhouseCatalog.badgeText(item.cultivationMethod, item.primaryCrop),
+                    containerColor = AgroSurfaceVariant,
+                    contentColor = AgroPrimary,
+                )
             }
             if (item.location.isNotBlank()) {
                 Text(item.location, style = MaterialTheme.typography.bodySmall, color = AgroMuted)
@@ -1399,12 +1503,32 @@ private fun GreenhousePage(
                     AgroField("نام گلخانه", editName) { editName = it }
                     AgroField("مساحت (مترمربع)", editArea) { editArea = it }
                     AgroField("موقعیت", editLocation) { editLocation = it }
+                    OptionChipGroup(
+                        label = "نوع کشت گلخانه",
+                        options = GreenhouseCatalog.CULTIVATION_TYPES,
+                        selected = editCultivation,
+                        onSelect = { editCultivation = it },
+                    )
+                    OptionChipGroup(
+                        label = "محصول اصلی (خوراکی)",
+                        options = GreenhouseCatalog.PRIMARY_FOOD_CROPS,
+                        selected = editPrimaryCrop,
+                        onSelect = { editPrimaryCrop = it },
+                    )
                     Button(
                         enabled = editName.isNotBlank() && (editArea.toDoubleOrNull()?.let { it.isFinite() && it in 1000.0..5000.0 } == true),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(name = editName.trim(), areaSquareMeters = editArea.toDouble(), location = editLocation.trim()))
+                            onUpdate(
+                                item.copy(
+                                    name = editName.trim(),
+                                    areaSquareMeters = editArea.toDouble(),
+                                    location = editLocation.trim(),
+                                    cultivationMethod = GreenhouseCatalog.normalizeCultivationMethod(editCultivation),
+                                    primaryCrop = editPrimaryCrop.trim(),
+                                )
+                            )
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
