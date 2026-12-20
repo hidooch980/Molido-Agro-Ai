@@ -66,6 +66,18 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun fiveTabNavigationAndQuickActionsWork() {
+        composeRule.onNodeWithText("کشت").assertIsDisplayed()
+        composeRule.onNodeWithText("مالی").assertIsDisplayed()
+        composeRule.onNodeWithText("وضعیت کلی مزرعه").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ثبت سریع").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ثبت هزینه / درآمد").performScrollTo().performClick()
+        composeRule.onNodeWithText("ثبت درآمد یا هزینه").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("انبار نهاده").performClick()
+        composeRule.onNodeWithText("موجودی انبار نهاده").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun legacyBusinessRecordsRemainReachable() {
         composeRule.onNodeWithText("CRM/ERP").performClick()
         composeRule.onNodeWithText("سوابق عمومی قدیمی").performScrollTo().performClick()
