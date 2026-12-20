@@ -253,3 +253,4 @@ class AgroSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val MAX_PULL_ROUNDS = 5
         const val PULL_PAGE_SIZE = 100
     }
+}
