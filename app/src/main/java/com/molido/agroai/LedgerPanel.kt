@@ -32,10 +32,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val LedgerPanelColor = Color(0xFF1B2C23)
-private val LedgerMuted = Color(0xFFB8C8BE)
-private val LedgerPositive = Color(0xFF9BE0B1)
-private val LedgerWarning = Color(0xFFF0C36D)
+private val LedgerPanelColor = Color(0xFFFFFFFF)
+private val LedgerMuted = Color(0xFF5F6F66)
+private val LedgerPositive = Color(0xFF1B6B4A)
+private val LedgerWarning = Color(0xFF8A5A00)
 
 /**
  * Approval queue and posted totals. Postings are created by the server (inventory, orders,

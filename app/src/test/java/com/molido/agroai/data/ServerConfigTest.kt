@@ -63,6 +63,13 @@ class ServerConfigTest {
         assertTrue(ServerConfig.extraHeadersFor("https://supabase.co.evil.example.com/v1").isEmpty())
     }
 
+    @Test fun defaultsToFreeSupabaseCloudWhenNothingSaved() {
+        assertEquals(ServerConfig.DEFAULT_FREE_CLOUD_URL, ServerConfig.resolveBaseUrl("", ""))
+        assertEquals(ServerConfig.DEFAULT_FREE_CLOUD_URL, ServerConfig.resolveBaseUrl("  ", " "))
+        assertEquals("https://ci.example.com", ServerConfig.resolveBaseUrl("", "https://ci.example.com/"))
+        assertEquals("https://saved.example.com", ServerConfig.resolveBaseUrl("https://saved.example.com", "https://ci.example.com"))
+    }
+
     @Test fun joinsEndpointsWithoutDoubleSlashes() {
         assertEquals(
             "https://irjfjvautzutnhqvella.supabase.co/functions/v1/agro-api/v1/auth/login",

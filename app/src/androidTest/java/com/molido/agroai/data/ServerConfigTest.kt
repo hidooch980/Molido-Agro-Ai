@@ -39,5 +39,6 @@ class ServerConfigTest {
         assertEquals(ServerConfig.DEFAULT_FREE_CLOUD_URL, ServerConfig.baseUrl(context))
         ServerConfig.clear(context)
         assertEquals("", ServerConfig.saved(context))
+        assertEquals(ServerConfig.DEFAULT_FREE_CLOUD_URL, ServerConfig.baseUrl(context))
     }
 }

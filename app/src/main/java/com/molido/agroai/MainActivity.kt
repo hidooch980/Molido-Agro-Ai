@@ -27,10 +27,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 
-private val Forest = Color(0xFF123C2B)
-private val Leaf = Color(0xFF45A36D)
-private val Panel = Color(0xFF1B2C23)
-private val Muted = Color(0xFFB8C8BE)
+private val Forest = Color(0xFFF5F7F4)
+private val Leaf = Color(0xFF1B6B4A)
+private val Panel = Color(0xFFFFFFFF)
+private val Muted = Color(0xFF5F6F66)
 
 private enum class Tab(val title: String) { HOME("خانه"), GREENHOUSE("گلخانه"), SENSORS("پایش"), CROP("کشت"), LOG("عملیات"), STOCK("انبار"), MONEY("مالی"), BUSINESS("CRM/ERP") }
 
@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Leaf, background = Forest, surface = Panel, onPrimary = Color.White, onBackground = Color.White, onSurface = Color.White)) {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Leaf, onPrimary = Color.White, primaryContainer = Color(0xFFD3EDDF), onPrimaryContainer = Color(0xFF0B3D28), secondaryContainer = Color(0xFFE3EFE7), onSecondaryContainer = Color(0xFF17382A), background = Forest, onBackground = Color(0xFF1A1F1C), surface = Color.White, onSurface = Color(0xFF1A1F1C), surfaceVariant = Color(0xFFEDF2EE), onSurfaceVariant = Muted, outline = Color(0xFFD5DED8), error = Color(0xFFB3261E))) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { AgroApp() }
             }
         }
@@ -103,25 +103,38 @@ private fun AgroApp() {
     var accountRole by remember { mutableStateOf<AccountRole?>(null) }
 
     Scaffold(containerColor = Forest, bottomBar = {
-        NavigationBar(containerColor = Panel) {
+        NavigationBar(containerColor = Color.White, tonalElevation = 3.dp) {
             Tab.values().forEach { t ->
-                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Text(tabIcon(t)) }, label = { Text(t.title) })
+                NavigationBarItem(
+                    selected = tab == t,
+                    onClick = { tab = t },
+                    icon = { Text(tabIcon(t), maxLines = 1) },
+                    label = { Text(t.title, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
+                    alwaysShowLabel = true,
+                    colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFFD3EDDF)),
+                )
             }
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                Text("مولیدو آگرو", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("مولیدو آگرو", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Leaf)
                 Text("مدیریت هوشمند کشاورزی و گلخانه", color = Muted)
-                Text(notice, color = Color(0xFF9BE0B1), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusPill("● آفلاین‌محور")
+                    StatusPill("● سرور رایگان ابری فعال")
+                }
+                Text(notice, color = Leaf, style = MaterialTheme.typography.bodySmall)
             }
-            UpdateCheckerCard()
-            ServerPanel(context)
-            AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
-                authRevision += 1
-                scope.launch {
-                    currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
-                    boundAccount = db.appMetadataDao().value("bound_account_id")
+            if (tab == Tab.HOME) {
+                UpdateCheckerCard()
+                ServerPanel(context)
+                AuthPanel(context, db, boundAccount, onRoleChanged = { accountRole = it }) {
+                    authRevision += 1
+                    scope.launch {
+                        currentUser = withContext(Dispatchers.IO) { SessionStore(context).userId() }
+                        boundAccount = db.appMetadataDao().value("bound_account_id")
+                    }
                 }
             }
             if (!accountStateLoaded) {
@@ -129,13 +142,13 @@ private fun AgroApp() {
             } else if (boundAccount != null && currentUser == null) {
                 PanelCard("اطلاعات این دستگاه به حساب دیگری متصل است. برای مشاهده اطلاعات خصوصی، با همان حساب وارد شوید.")
             } else {
-                SyncInboxPanel(context, db)
-                BackupPanel(context, db)
-                GitHubBackupPanel(db)
+                if (tab == Tab.HOME) SyncInboxPanel(context, db)
                 when (tab) {
                 Tab.HOME -> {
                     HomePage(greenhouses.size, cycles.count { it.status == "ACTIVE" }, activities.size, stock.size, balance, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                     DiagnosisPanel(context, greenhouses)
+                    BackupPanel(context, db)
+                    GitHubBackupPanel(db)
                 }
                 Tab.GREENHOUSE -> GreenhousePage(greenhouses, onSave = { n, a, l ->
                     scope.launch { try { val id = UUID.randomUUID().toString(); val item = GreenhouseEntity(id, n.trim(), a, l.trim()); val payload = JSONObject().put("id", id).put("name", item.name).put("areaSquareMeters", a).put("location", item.location).put("cultivationMethod", item.cultivationMethod).toString(); db.insertAndEnqueue(context, "greenhouse", id, payload) { db.greenhouseDao().insert(item) }; notice = "گلخانه ثبت شد؛ تغییر در صف همگام‌سازی محلی قرار گرفت." } catch (_: Exception) { notice = "ثبت ناموفق؛ نام گلخانه باید یکتا باشد." } }
@@ -285,7 +298,7 @@ private fun GitHubBackupPanel(db: AgroDatabase) {
         if (confirmRestore) {
             Text(
                 "همه ردیف‌های محلی با آخرین پشتیبان جایگزین می‌شوند؛ اگر داده تازه‌ای روی این دستگاه دارید، اول پشتیبان بگیرید.",
-                color = Color(0xFFFFD180),
+                color = Color(0xFF8A5A00),
                 style = MaterialTheme.typography.bodySmall
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -401,58 +414,18 @@ private fun SyncInboxPanel(context: android.content.Context, db: AgroDatabase) {
 
 @Composable
 private fun ServerPanel(context: android.content.Context) {
-    var current by remember { mutableStateOf("") }
-    var draft by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        current = withContext(Dispatchers.IO) { ServerConfig.baseUrl(context) }
-    }
-    val configured = current.isNotBlank()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
-        Text("اتصال به سرور همگام‌سازی", fontWeight = FontWeight.Bold)
-        Text(
-            if (configured) "سرور فعال: $current" else "سروری تنظیم نشده است؛ داده‌ها فقط روی همین دستگاه ذخیره می‌شوند.",
-            color = if (configured) Muted else Color(0xFFF0C36D),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        OutlinedTextField(
-            draft,
-            { draft = it },
-            label = { Text("آدرس سرور، مثلاً https://molido.example.com") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedButton(
-            onClick = {
-                if (ServerConfig.save(context, ServerConfig.DEFAULT_FREE_CLOUD_URL)) {
-                    current = ServerConfig.baseUrl(context)
-                    draft = ""
-                    status = "سرور رایگان ابری (Supabase) فعال شد؛ اکنون می‌توانید حساب بسازید یا وارد شوید."
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("سرور رایگان ابری (Supabase)") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                status = if (ServerConfig.save(context, draft)) {
-                    current = ServerConfig.baseUrl(context)
-                    draft = ""
-                    "آدرس سرور ذخیره شد؛ اکنون می‌توانید حساب بسازید یا وارد شوید."
-                } else {
-                    "آدرس معتبر نیست: باید https باشد (یا http فقط برای 127.0.0.1 و localhost)."
-                }
-            }) { Text("ذخیره آدرس") }
-            if (configured) {
-                TextButton(onClick = {
-                    ServerConfig.clear(context)
-                    current = ServerConfig.baseUrl(context)
-                    status = "آدرس ذخیره‌شده پاک شد."
-                }) { Text("پاک کردن") }
+        withContext(Dispatchers.IO) {
+            if (ServerConfig.saved(context).isNotBlank() && ServerConfig.saved(context) != ServerConfig.DEFAULT_FREE_CLOUD_URL) {
+                ServerConfig.save(context, ServerConfig.DEFAULT_FREE_CLOUD_URL)
             }
         }
-        if (status.isNotBlank()) Text(status, color = Muted, style = MaterialTheme.typography.bodySmall)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+        Text("اتصال به سرور همگام‌سازی", fontWeight = FontWeight.Bold)
+        Text("سرور رایگان ابری (Supabase) فعال است", color = Color(0xFF1B6B4A), fontWeight = FontWeight.Bold)
         Text(
-            "حساب و همگام‌سازی روی سرور خودتان ذخیره می‌شوند؛ برای راه‌اندازی سرور، مسیر docs/LAN_DEPLOYMENT_AND_RECOVERY.md را ببینید.",
+            "پس از ورود به حساب، همگام‌سازی به‌صورت خودکار انجام می‌شود؛ بدون حساب هم حالت آفلاین روی همین دستگاه کار می‌کند.",
             color = Muted,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -524,7 +497,7 @@ private fun AuthPanel(
                 }
                 Text(
                     "همه داده‌های محلی این دستگاه پاک می‌شود و این کار بازگشت‌پذیر نیست.$pending پیش از ادامه، در صورت نیاز از بخش پشتیبان‌گیری نسخه تهیه کنید.",
-                    color = Color(0xFFFFD180),
+                    color = Color(0xFF8A5A00),
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -620,7 +593,7 @@ private fun AuthPanel(
                         } else {
                             "اجازه تأیید مالی ندارد؛ تأیید سندها را سرپرست یا حسابدار انجام می‌دهد."
                         },
-                    color = if (it.canApproveFinances) Color(0xFF9BE0B1) else Color(0xFFF0C36D),
+                    color = if (it.canApproveFinances) Color(0xFF1B6B4A) else Color(0xFF8A5A00),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -678,7 +651,7 @@ private fun tabIcon(t: Tab) = when (t) { Tab.HOME -> "⌂"; Tab.GREENHOUSE -> "�
 
 @Composable
 private fun Page(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp), content = content)
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 
 @Composable
@@ -690,15 +663,22 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
+private fun StatusPill(text: String) {
+    Surface(color = Color(0xFFD3EDDF), shape = RoundedCornerShape(50)) {
+        Text(text, color = Color(0xFF0B3D28), style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
 private fun PanelCard(text: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Text(text, modifier = Modifier.padding(14.dp), color = Color.White)
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD5DED8)), modifier = Modifier.fillMaxWidth()) {
+        Text(text, modifier = Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
 private fun Metric(title: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD5DED8))) {
         Column(Modifier.padding(13.dp)) { Text(title, color = Muted, style = MaterialTheme.typography.bodySmall); Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
     }
 }
@@ -708,15 +688,13 @@ private fun HomePage(g: Int, c: Int, a: Int, s: Int, balance: Double, versionNam
     Page {
         PanelCard("به مولیدو آگرو خوش آمدید\nاطلاعات مزرعه ابتدا روی دستگاه شما ذخیره می‌شود و بدون اینترنت در دسترس است.")
         Heading("اطلاعات نسخه")
-        PanelCard("نسخه برنامه: $versionName\nشماره ساخت: $versionCode\nبه‌روزرسانی: بررسی خودکار هنگام بازشدن برنامه؛ نصب نهایی با تأیید شما")
+        PanelCard("نسخه برنامه: $versionName • ساخت $versionCode")
         Heading("اطلاعات عمومی برنامه")
         PanelCard("مولیدو آگرو؛ سامانه مدیریت کشاورزی و گلخانه برای محصولات خوراکی و زراعی. دامنه محصولات شامل خیار، گوجه‌فرنگی، بادمجان، انواع فلفل، توت‌فرنگی، سبزیجات و سایر محصولات قابل کشت است. گل‌ها و گیاهان زینتی در دامنه محصول قرار ندارند.")
         Heading("نمای کلی")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Metric("گلخانه‌ها", g.toString(), Modifier.weight(1f)); Metric("دوره‌های فعال کشت", c.toString(), Modifier.weight(1f)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Metric("سوابق عملیات", a.toString(), Modifier.weight(1f)); Metric("اقلام انبار", s.toString(), Modifier.weight(1f)) }
         Metric("تراز مالی ثبت‌شده (ریال)", balance.asMoney(), Modifier.fillMaxWidth())
-        Heading("امکانات")
-        listOf("مدیریت گلخانه و مساحت", "دوره‌های کشت محصولات خوراکی", "ثبت آبیاری، تغذیه، کنترل آفات و برداشت", "مدیریت انبار نهاده‌ها و حداقل موجودی", "ثبت هزینه‌ها و درآمدها").forEach { PanelCard(it) }
         Text("تشخیص تصویری و توصیه‌های هوشمند تا زمان اتصال مدل معتبر و آزمون میدانی، فعال محسوب نمی‌شوند.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
