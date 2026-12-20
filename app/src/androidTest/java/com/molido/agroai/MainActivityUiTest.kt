@@ -17,6 +17,12 @@ class MainActivityUiTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    private fun waitForDashboardReady() {
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("وضعیت کلی مزرعه").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun dashboardAndNavigationRenderInPersian() {
         composeRule.onNodeWithText("مولیدو آگرو").assertIsDisplayed()
@@ -29,6 +35,7 @@ class MainActivityUiTest {
 
     @Test
     fun createAccountButtonShowsValidationInsteadOfAppearingUnresponsive() {
+        waitForDashboardReady()
         composeRule.onNodeWithText("ساخت حساب").performScrollTo().performClick()
         composeRule.onNodeWithText("نام کاربری باید ۳ تا ۶۴ نویسه", substring = true)
             .performScrollTo().assertIsDisplayed()
@@ -36,6 +43,7 @@ class MainActivityUiTest {
 
     @Test
     fun fourTabNavigationAndQuickActionsWork() {
+        waitForDashboardReady()
         composeRule.onNodeWithText("وضعیت کلی مزرعه").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ثبت سریع").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ثبت هزینه / درآمد").performScrollTo().performClick()
@@ -45,7 +53,31 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun greenhouseWeatherCardAndLocationPickerWork() {
+        waitForDashboardReady()
+        composeRule.onNodeWithText("آب‌وهوای محل گلخانه").performScrollTo().assertIsDisplayed()
+        val hasPick = composeRule.onAllNodesWithText("انتخاب لوکیشن").fetchSemanticsNodes().isNotEmpty()
+        if (hasPick) {
+            composeRule.onNodeWithText("انتخاب لوکیشن").performScrollTo().performClick()
+        } else {
+            composeRule.onNodeWithText("تغییر لوکیشن").performScrollTo().performClick()
+        }
+        composeRule.onNodeWithText("انتخاب لوکیشن محل گلخانه").assertIsDisplayed()
+        composeRule.onNodeWithText("هیدوچ، سیستان و بلوچستان").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText("هیدوچ، سیستان و بلوچستان").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("هیدوچ، سیستان و بلوچستان").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("گلخانه").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText("آب‌وهوای محل گلخانه").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("هیدوچ، سیستان و بلوچستان").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun customersAndSalesWorkspaceIsAvailableInPersianNavigation() {
+        waitForDashboardReady()
         composeRule.onNodeWithText("مالی و فروش").performClick()
         composeRule.onNodeWithText("مشتریان و فروش").performClick()
         composeRule.onNodeWithText("مدیریت مشتری و کسب‌وکار").performScrollTo().assertIsDisplayed()
@@ -56,6 +88,7 @@ class MainActivityUiTest {
 
     @Test
     fun customersWorkspaceSavesEncryptedCustomerLocallyWithoutAccount() {
+        waitForDashboardReady()
         composeRule.onNodeWithText("مالی و فروش").performClick()
         composeRule.onNodeWithText("مشتریان و فروش").performClick()
         composeRule.waitForIdle()
@@ -76,6 +109,7 @@ class MainActivityUiTest {
 
     @Test
     fun legacyBusinessRecordsRemainReachable() {
+        waitForDashboardReady()
         composeRule.onNodeWithText("مالی و فروش").performClick()
         composeRule.onNodeWithText("مشتریان و فروش").performClick()
         composeRule.onNodeWithText("سوابق عمومی قدیمی").performScrollTo().performClick()

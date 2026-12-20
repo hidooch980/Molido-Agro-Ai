@@ -107,6 +107,7 @@ private fun AgroApp() {
     val db = remember(context) { AgroDatabaseProvider.get(context) }
     val scope = rememberCoroutineScope()
     var authRevision by remember { mutableIntStateOf(0) }
+    var weatherRevision by remember { mutableIntStateOf(0) }
     var currentUser by remember { mutableStateOf<String?>(null) }
     var boundAccount by remember { mutableStateOf<String?>(null) }
     var accountStateLoaded by remember { mutableStateOf(false) }
@@ -268,6 +269,11 @@ private fun AgroApp() {
             } else {
                 when (tab) {
                     Tab.HOME -> {
+                        GreenhouseWeatherCard(
+                            context = context,
+                            revision = weatherRevision,
+                            onWeatherChanged = { weatherRevision += 1 },
+                        )
                         HomeDashboard(
                             greenhouses = greenhouses,
                             cycles = cycles,
@@ -306,7 +312,13 @@ private fun AgroApp() {
                             onSelect = { greenhouseSubTab = GreenhouseSubTab.values()[it] },
                         )
                         when (greenhouseSubTab) {
-                            GreenhouseSubTab.LIST -> GreenhousePage(
+                            GreenhouseSubTab.LIST -> {
+                                GreenhouseWeatherCard(
+                                    context = context,
+                                    revision = weatherRevision,
+                                    onWeatherChanged = { weatherRevision += 1 },
+                                )
+                                GreenhousePage(
                                 items = greenhouses,
                                 onSave = { n, a, l ->
                                     scope.launch {
@@ -339,6 +351,7 @@ private fun AgroApp() {
                                     }
                                 },
                             )
+                            }
                             GreenhouseSubTab.SENSORS -> SensorMonitoringPage(greenhouses, accessToken)
                             GreenhouseSubTab.DIAGNOSIS -> DiagnosisPanel(context, greenhouses)
                         }
