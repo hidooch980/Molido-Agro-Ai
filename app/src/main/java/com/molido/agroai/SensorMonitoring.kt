@@ -23,6 +23,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -30,7 +31,9 @@ import java.net.URL
 private data class GreenhouseSensorStatus(
     val greenhouseId: String, val state: String, val temperature: Double? = null,
     val humidity: Double? = null, val measuredAt: Long? = null,
-    val alerts: List<String> = emptyList(), val error: String? = null
+    val alerts: List<String> = emptyList(), val error: String? = null,
+    val probeTemperature: Double? = null, val batteryV: Double? = null,
+    val gatewayEui: String? = null, val rssi: Double? = null
 )
 private data class SensorHistoryPoint(val measuredAt: Long, val temperature: Double, val humidity: Double)
 
@@ -100,6 +103,9 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
                         Text("دما: ${status.temperature} °C")
                         Text("رطوبت نسبی: ${status.humidity} %")
                         status.measuredAt?.let { Text("زمان اندازه‌گیری: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}") }
+                        status.probeTemperature?.let { Text("دمای پروب (محلول/بستر): $it °C") }
+                        status.batteryV?.let { Text("باتری نود: $it ولت") }
+                        status.gatewayEui?.let { Text("گیت‌وی: $it" + (status.rssi?.let { r -> " • قدرت سیگنال: $r dBm" } ?: ""), color = AgroMuted, style = MaterialTheme.typography.bodySmall) }
                     }
                     status?.alerts?.forEach { alert ->
                         Text("هشدار: " + when (alert) {
@@ -107,6 +113,9 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
                             "TEMPERATURE_TOO_HIGH" -> "دمای بیشتر از حد تنظیم‌شده"
                             "HUMIDITY_TOO_LOW" -> "رطوبت کمتر از حد تنظیم‌شده"
                             "HUMIDITY_TOO_HIGH" -> "رطوبت بیشتر از حد تنظیم‌شده"
+                            "SENSOR_STALE" -> "داده سنسور قدیمی است؛ گیت‌وی و نود را بررسی کنید"
+                            "NO_SENSOR_DATA" -> "هنوز هیچ فریمی از سنسور دریافت نشده است"
+                            "BATTERY_LOW" -> "باتری سنسور ضعیف است"
                             else -> alert
                         }, color = AgroError)
                     }
@@ -122,6 +131,7 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
                     } else if (status?.state == "NO_DATA") {
                         Text("برای رسم نمودار هنوز اندازه‌گیری ثبت نشده است.", color = AgroMuted)
                     }
+                    DeviceRegistrationForm(greenhouse, token, onRegistered = { refresh() })
                     ManualReadingForm(greenhouse, token, onUploaded = { refresh() })
                 }
             }
@@ -129,6 +139,75 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
     }
 }
 
+
+
+@Composable
+private fun DeviceRegistrationForm(greenhouse: GreenhouseEntity, token: String?, onRegistered: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var devEui by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var decoder by remember { mutableStateOf("AUTO") }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    if (!expanded) {
+        OutlinedButton(onClick = { expanded = true }) { Text("اتصال سنسور LoRaWAN (Panther X2)") }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("ثبت نود سنسور EU868 برای این گلخانه", style = MaterialTheme.typography.titleSmall)
+        Text("DevEUI روی برچسب نود است (۱۶ رقم هگز). کلیدهای OTAA فقط داخل ChirpStack وارد می‌شوند، نه در اپ.",
+            color = AgroMuted, style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(value = devEui, onValueChange = { devEui = it.trim().uppercase(); status = "" },
+            label = { Text("DevEUI") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = name, onValueChange = { name = it; status = "" },
+            label = { Text("نام سنسور (اختیاری)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("AUTO" to "خودکار", "DRAGINO_LHT65" to "LHT65", "CAYENNE_LPP" to "Cayenne").forEach { (value, label) ->
+                FilterChip(selected = decoder == value, onClick = { decoder = value }, label = { Text(label) })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                if (!devEui.matches(Regex("[0-9A-F]{16}"))) { status = "DevEUI باید دقیقاً ۱۶ رقم هگز باشد."; return@Button }
+                if (token.isNullOrBlank()) { status = "ابتدا وارد حساب شوید."; return@Button }
+                busy = true; status = "در حال ثبت…"
+                scope.launch {
+                    status = withContext(Dispatchers.IO) {
+                        registerSensorDevice(ServerConfig.baseUrl(context), token, greenhouse.id, devEui, name, decoder)
+                    }
+                    busy = false
+                    if (status.startsWith("ثبت شد")) { devEui = ""; name = ""; onRegistered() }
+                }
+            }) { Text(if (busy) "در حال ثبت…" else "ثبت نود") }
+            OutlinedButton(onClick = { expanded = false; status = "" }, modifier = Modifier.weight(1f)) { Text("بستن") }
+        }
+        if (status.isNotEmpty()) Text(status, color = AgroWarning, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun registerSensorDevice(base: String, token: String, greenhouseId: String, devEui: String, name: String, decoder: String): String {
+    val url = ServerConfig.endpoint(base, "/v1/sensors/devices")
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"; instanceFollowRedirects = false; connectTimeout = 10_000; readTimeout = 15_000
+        doOutput = true
+        setRequestProperty("Authorization", "Bearer $token")
+        setRequestProperty("Content-Type", "application/json"); ServerConfig.applyExtraHeaders(this, url)
+    }
+    return try {
+        val body = JSONObject()
+            .put("devEui", devEui).put("greenhouseId", greenhouseId)
+            .put("sensorId", "lora-" + devEui.takeLast(6).lowercase())
+            .put("decoder", decoder).put("name", name).toString()
+        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        if (code in 200..299) "ثبت شد؛ حالا نود را روشن کنید تا اولین فریم از Panther X2 برسد."
+        else "ثبت ناموفق بود (HTTP $code)؛ اتصال سرور و حساب را بررسی کنید."
+    } catch (e: Exception) {
+        "ثبت ناموفق بود؛ اتصال سرور را بررسی کنید."
+    } finally { connection.disconnect() }
+}
 
 @Composable
 private fun ManualReadingForm(
@@ -259,10 +338,14 @@ private fun fetchGreenhouseSensorStatus(base: String, token: String, greenhouseI
         if (code !in 200..299) throw java.io.IOException("سرور وضعیت HTTP $code برگرداند.")
         val json = JSONObject(body); val alertsJson = json.optJSONArray("alerts")
         val alerts = (0 until (alertsJson?.length() ?: 0)).map { alertsJson!!.optString(it) }
+        fun optNum(key: String): Double? =
+            if (json.has(key) && !json.isNull(key)) json.optDouble(key).takeIf { it.isFinite() } else null
         return GreenhouseSensorStatus(greenhouseId, json.optString("status", "NO_DATA"),
-            if (json.has("temperatureC") && !json.isNull("temperatureC")) json.optDouble("temperatureC") else null,
-            if (json.has("relativeHumidityPct") && !json.isNull("relativeHumidityPct")) json.optDouble("relativeHumidityPct") else null,
-            if (json.has("measuredAtEpochMillis") && !json.isNull("measuredAtEpochMillis")) json.optLong("measuredAtEpochMillis") else null, alerts)
+            optNum("temperatureC"), optNum("relativeHumidityPct"),
+            if (json.has("measuredAtEpochMillis") && !json.isNull("measuredAtEpochMillis")) json.optLong("measuredAtEpochMillis") else null, alerts,
+            probeTemperature = optNum("probeTemperatureC"), batteryV = optNum("batteryV"),
+            gatewayEui = json.optString("gatewayEui").takeIf { it.isNotBlank() && it != "null" },
+            rssi = optNum("rssi"))
     } finally { connection.disconnect() }
 }
 

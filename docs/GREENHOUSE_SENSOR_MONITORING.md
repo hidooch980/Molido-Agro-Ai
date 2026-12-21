@@ -26,14 +26,15 @@
 
 ## مواردی که هنوز آماده نیستند
 - صفحه Android وضعیت و تاریخچه ۴۸ قرائت اخیر را از API می‌خواند و نمودار دما/رطوبت را رسم می‌کند؛ این نسخه تازه در انتظار CI است.
-- مدیریت نگاشت دستگاه در Android هنوز ساخته نشده؛ ثبت نگاشت فعلاً از API احراز هویت‌شده انجام می‌شود.
-- هیچ سنسور فیزیکی خریداری یا متصل نشده و هیچ داده زنده‌ای اثبات نشده است.
+- مدیریت نگاشت دستگاه در Android ساخته شد (ثبت DevEUI + دیکدر برای هر گلخانه).
+- گیت‌وی Panther X2 مالک موجود است و مسیر ChirpStack EU868 آماده است، اما تا رسیدن اولین فریم واقعی هیچ داده زنده‌ای اثبات نشده است؛ راهنما: `docs/PANTHER_X2_SETUP_FA.md`.
 - هشدار push در موبایل و آزمون شبکه محلی هنوز انجام نشده است.
 
 ## اتصال ChirpStack
 
 - MQTT topic مورد انتظار: `application/+/device/+/event/up`.
-- payload مورد انتظار شامل `deviceInfo.devEui`, `fCnt`, `time`, و `object.temperatureC` / `object.relativeHumidityPct` است.
+- payload شامل `deviceInfo.devEui`, `fCnt`, `time` و یا `object` دیکدشده یا `data` خام base64 است؛ دیکدرهای Dragino LHT65 و CayenneLPP روی سرور اجرا می‌شوند (`server/lorawan_decoders.py`).
+- HTTP integration چیپ‌استک با هدر `X-Molido-ChirpStack-Secret` هم پشتیبانی می‌شود؛ هر دو مسیر بدون secret سرور بسته‌اند (fail-closed).
 - پل فقط MQTT روی TLS با CA معتبر را می‌پذیرد و درخواست API را با HMAC-SHA256، timestamp و nonce امضا می‌کند.
 - هر DevEUI باید قبلاً با حساب مالک به greenhouse موجود در همان حساب متصل شده باشد.
 - secretهای MQTT و HMAC فقط در محیط سرور نگهداری می‌شوند؛ هیچ توکن حساب کاربر در دستگاه LoRaWAN قرار نمی‌گیرد.
