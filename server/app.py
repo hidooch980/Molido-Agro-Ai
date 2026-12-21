@@ -610,6 +610,28 @@ def push(body: PushBody, authorization: str | None = Header(default=None)):
                 else:
                     results.append(json.loads(old["result"]))
                 continue
+            # Per-greenhouse sales separation (Elijah 2026-12-21): a sale/income
+            # must belong to exactly one greenhouse; only pesticide/supplies
+            # purchases are shared (SHARED_POOL, no greenhouse) and their
+            # allocated parts carry greenhouseId + allocationOf.
+            if op.operation in ("CREATE", "UPDATE") and op.entityType in ("financial_entry", "sales_order"):
+                payload = op.payload or {}
+                entry_type = str(payload.get("type") or "")
+                greenhouse_id = str(payload.get("greenhouseId") or "").strip()
+                invalid = None
+                if op.entityType == "sales_order" and not greenhouse_id:
+                    invalid = "Sales order must belong to exactly one greenhouse"
+                elif entry_type == "INCOME" and not greenhouse_id:
+                    invalid = "Sale income must belong to exactly one greenhouse"
+                elif entry_type == "SHARED_POOL" and greenhouse_id:
+                    invalid = "Shared purchase pool must not belong to a single greenhouse"
+                elif str(payload.get("category") or "") == "سهم هزینه مشترک" and (not greenhouse_id or not str(payload.get("allocationOf") or "").strip()):
+                    invalid = "Allocated shared cost must carry greenhouseId and allocationOf"
+                if invalid:
+                    result = {"idempotencyKey": op.idempotencyKey, "status": "conflict", "reason": invalid}
+                    c.execute("INSERT INTO operations(user_id,idempotency_key,result,created_at,request_hash) VALUES(?,?,?,?,?)",(uid,op.idempotencyKey,json.dumps(result),int(time.time()),request_hash))
+                    results.append(result)
+                    continue
             current=c.execute("SELECT version FROM records WHERE user_id=? AND entity_type=? AND entity_id=?",(uid,op.entityType,op.entityId)).fetchone()
             version=current["version"] if current else 0
             if version != op.baseVersion:

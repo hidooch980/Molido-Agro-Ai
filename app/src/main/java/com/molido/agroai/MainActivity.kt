@@ -513,16 +513,17 @@ private fun AgroApp() {
                         when (financeSubTab) {
                             FinanceSubTab.FINANCE -> {
                                 FinancePage(
+                                    greenhouses = greenhouses,
                                     items = finance,
                                     balance = balance,
                                     autoOpenCreate = quickCreateTarget == "FINANCE",
                                     onAutoOpenConsumed = { if (quickCreateTarget == "FINANCE") quickCreateTarget = null },
-                                    onSave = { type, cat, amount, desc ->
+                                    onSave = { type, cat, amount, desc, greenhouseId ->
                                         scope.launch {
                                             try {
                                                 val id = UUID.randomUUID().toString()
-                                                val item = FinancialEntryEntity(id, null, type, cat, amount, description = desc)
-                                                val payload = JSONObject().put("id", id).put("type", type).put("category", cat).put("amount", amount).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).toString()
+                                                val item = FinancialEntryEntity(id, greenhouseId, type, cat, amount, description = desc)
+                                                val payload = JSONObject().put("id", id).put("greenhouseId", greenhouseId).put("type", type).put("category", cat).put("amount", amount).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).toString()
                                                 db.insertAndEnqueue(context, "financial_entry", id, payload) { db.financeDao().insert(item) }
                                                 notice = "سند مالی ثبت شد؛ تغییر در صف همگام‌سازی محلی قرار گرفت."
                                             } catch (_: Exception) {
@@ -545,6 +546,49 @@ private fun AgroApp() {
                                         scope.launch {
                                             db.deleteAndEnqueue(context, "financial_entry", id) { db.financeDao().deleteById(id) }
                                             notice = "سند مالی حذف شد."
+                                        }
+                                    },
+                                )
+                                SharedPurchasePanel(
+                                    greenhouses = greenhouses,
+                                    finance = finance,
+                                    onSaveSharedPurchase = { amount, desc ->
+                                        scope.launch {
+                                            try {
+                                                val id = UUID.randomUUID().toString()
+                                                val item = FinancialEntryEntity(id, null, com.molido.agroai.domain.GreenhouseSales.SHARED_POOL_TYPE, com.molido.agroai.domain.GreenhouseSales.SHARED_PURCHASE_CATEGORY_PREFIX, amount, description = desc)
+                                                val payload = JSONObject().put("id", id).put("greenhouseId", JSONObject.NULL).put("type", item.type).put("category", item.category).put("amount", amount).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).toString()
+                                                db.insertAndEnqueue(context, "financial_entry", id, payload) { db.financeDao().insert(item) }
+                                                notice = "خرید مشترک ثبت شد؛ حالا هزینه‌اش را خودکار تقسیم کنید."
+                                            } catch (_: Exception) {
+                                                notice = "ثبت خرید مشترک ناموفق بود."
+                                            }
+                                        }
+                                    },
+                                    onApplyAllocation = { purchase, allocations ->
+                                        scope.launch {
+                                            try {
+                                                allocations.forEach { allocation ->
+                                                    val entryId = com.molido.agroai.domain.GreenhouseSales.allocationEntryId(purchase.id, allocation.greenhouseId)
+                                                    val desc = com.molido.agroai.domain.GreenhouseSales.allocationDescription(purchase.id, allocation)
+                                                    val item = FinancialEntryEntity(entryId, allocation.greenhouseId, "EXPENSE", com.molido.agroai.domain.GreenhouseSales.ALLOCATION_CATEGORY, allocation.amountRials, description = desc)
+                                                    val payload = JSONObject().put("id", entryId).put("greenhouseId", allocation.greenhouseId).put("type", "EXPENSE").put("category", item.category).put("amount", allocation.amountRials).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).put("allocationOf", purchase.id).put("allocationBasis", allocation.basis.name).toString()
+                                                    // Deterministic id: applying again never duplicates.
+                                                    runCatching { db.insertAndEnqueue(context, "financial_entry", entryId, payload) { db.financeDao().insert(item) } }
+                                                }
+                                                notice = "هزینه خرید مشترک خودکار بین گلخانه‌ها تقسیم شد."
+                                            } catch (_: Exception) {
+                                                notice = "تقسیم هزینه ناموفق بود."
+                                            }
+                                        }
+                                    },
+                                    onReverseAllocation = { purchase ->
+                                        scope.launch {
+                                            finance.filter { it.category == com.molido.agroai.domain.GreenhouseSales.ALLOCATION_CATEGORY && it.description.contains(purchase.id) }
+                                                .forEach { entry ->
+                                                    db.deleteAndEnqueue(context, "financial_entry", entry.id) { db.financeDao().deleteById(entry.id) }
+                                                }
+                                            notice = "تقسیم هزینه برگردانده شد؛ می‌توانید دوباره تقسیم کنید."
                                         }
                                     },
                                 )
@@ -1525,7 +1569,13 @@ private fun GreenhousePage(
             subtitle = "برای شروع، از دکمه «ثبت گلخانه جدید» اولین واحد گلخانه را اضافه کنید.",
         )
     }
-    items.forEach { item ->
+    items.filter { item ->
+        when (salesFilter) {
+            "ALL" -> true
+            null -> item.greenhouseId == null
+            else -> item.greenhouseId == salesFilter
+        }
+    }.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editName by remember(item.id) { mutableStateOf(item.name) }
         var editArea by remember(item.id) { mutableStateOf(item.areaSquareMeters.toString()) }
@@ -1763,7 +1813,13 @@ private fun ActivityPage(
             subtitle = "آبیاری، کوددهی، سم‌پاشی یا برداشت روزانه را از دکمه بالا ثبت کنید.",
         )
     }
-    items.forEach { item ->
+    items.filter { item ->
+        when (salesFilter) {
+            "ALL" -> true
+            null -> item.greenhouseId == null
+            else -> item.greenhouseId == salesFilter
+        }
+    }.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editTitle by remember(item.id) { mutableStateOf(item.title) }
         var editQuantity by remember(item.id) { mutableStateOf(item.quantity?.toString().orEmpty()) }
@@ -1859,7 +1915,13 @@ private fun StockPage(
             subtitle = "کود، بذر، سم و تجهیزات مصرفی را با حد هشدار ثبت کنید.",
         )
     }
-    items.forEach { item ->
+    items.filter { item ->
+        when (salesFilter) {
+            "ALL" -> true
+            null -> item.greenhouseId == null
+            else -> item.greenhouseId == salesFilter
+        }
+    }.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editName by remember(item.id) { mutableStateOf(item.name) }
         var editQty by remember(item.id) { mutableStateOf(item.quantity.toString()) }
@@ -1903,11 +1965,12 @@ private fun StockPage(
 
 @Composable
 private fun FinancePage(
+    greenhouses: List<GreenhouseEntity>,
     items: List<FinancialEntryEntity>,
     balance: Long,
     autoOpenCreate: Boolean,
     onAutoOpenConsumed: () -> Unit,
-    onSave: (String, String, Long, String) -> Unit,
+    onSave: (String, String, Long, String, String?) -> Unit,
     onUpdate: (FinancialEntryEntity) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -1920,11 +1983,13 @@ private fun FinancePage(
     }
     var type by remember { mutableStateOf("EXPENSE") }
     var category by remember { mutableStateOf("نهاده و مصرفی") }
+    var selectedGreenhouseId by remember { mutableStateOf<String?>(null) }
+    var salesFilter by remember { mutableStateOf<String?>("ALL") }
     var amount by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
     val totalIncome = items.filter { it.type == "INCOME" }.sumOf { it.amount }
-    val totalExpense = items.filter { it.type != "INCOME" }.sumOf { it.amount }
+    val totalExpense = items.filter { it.type == "EXPENSE" }.sumOf { it.amount }
 
     AgroCard {
         Text("تراز خالص (ریال)", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
@@ -1947,6 +2012,35 @@ private fun FinancePage(
         }
     }
 
+    // فروش محصول هر گلخانه جداست؛ مجموع همه فقط خلاصه جداگانه است.
+    val saleTotals = com.molido.agroai.domain.GreenhouseSales.saleTotals(
+        items.filter { it.type == "INCOME" }.map { it.greenhouseId to it.amount },
+        greenhouses.map { it.id },
+    )
+    AgroCard {
+        Text("فروش محصول هر گلخانه (جدا)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroOnSurface)
+        if (greenhouses.isEmpty()) {
+            Text("برای ثبت فروش اول یک گلخانه بسازید.", style = MaterialTheme.typography.bodySmall, color = AgroWarning)
+        }
+        greenhouses.forEach { greenhouse ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(greenhouse.name, style = MaterialTheme.typography.bodySmall, color = AgroOnSurface)
+                Text("${formatRials(saleTotals.perGreenhouse[greenhouse.id] ?: 0L)} ریال", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AgroPrimary)
+            }
+        }
+        if (saleTotals.unassigned > 0L) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("بدون گلخانه (نیازمند تعیین گلخانه)", style = MaterialTheme.typography.bodySmall, color = AgroWarning)
+                Text("${formatRials(saleTotals.unassigned)} ریال", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AgroWarning)
+            }
+        }
+        HorizontalDivider(color = AgroOutline)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("مجموع فروش همه گلخانه‌ها (خلاصه)", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
+            Text("${formatRials(saleTotals.assignedTotal)} ریال", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AgroMuted)
+        }
+    }
+
     AgroCollapsibleForm(
         addButtonLabel = "ثبت سند مالی جدید",
         formTitle = "ثبت درآمد یا هزینه",
@@ -1958,21 +2052,41 @@ private fun FinancePage(
             selectedIndex = if (type == "EXPENSE") 0 else 1,
             onSelect = { type = if (it == 0) "EXPENSE" else "INCOME" },
         )
+        AgroDropdownSelector(
+            label = if (type == "INCOME") "گلخانه فروش (اجباری)" else "گلخانه",
+            selectedText = greenhouses.firstOrNull { it.id == selectedGreenhouseId }?.name ?: "انتخاب نشده",
+            items = greenhouses.map { it.id to it.name },
+            onSelect = { selectedGreenhouseId = it },
+        )
+        if (type == "INCOME" && selectedGreenhouseId == null) {
+            Text("فروش محصول هر گلخانه جداست؛ گلخانه این فروش را انتخاب کنید.", style = MaterialTheme.typography.bodySmall, color = AgroWarning)
+        }
         AgroField("دسته‌بندی", category) { category = it }
         AgroField("مبلغ (ریال)", amount) { amount = it }
         AgroField("شرح سند", description) { description = it }
         Button(
             onClick = {
-                onSave(type, category, parseLocalizedRials(amount)!!, description)
+                onSave(type, category, parseLocalizedRials(amount)!!, description, selectedGreenhouseId)
                 amount = ""; description = ""; showForm = false
             },
-            enabled = parseLocalizedRials(amount)?.let { it > 0L } == true,
+            enabled = parseLocalizedRials(amount)?.let { it > 0L } == true &&
+                (type != "INCOME" || com.molido.agroai.domain.GreenhouseSales.isValidSale(selectedGreenhouseId, greenhouses.map { it.id })),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ثبت سند مالی") }
     }
 
     AgroSectionHeader("اسناد مالی", count = items.size)
+    AgroDropdownSelector(
+        label = "فیلتر گلخانه",
+        selectedText = when (salesFilter) {
+            "ALL" -> "همه"
+            null -> "بدون گلخانه"
+            else -> greenhouses.firstOrNull { it.id == salesFilter }?.name ?: "همه"
+        },
+        items = listOf("ALL" to "همه") + greenhouses.map { it.id to it.name } + listOf("UNASSIGNED" to "بدون گلخانه"),
+        onSelect = { salesFilter = if (it == "UNASSIGNED") null else it },
+    )
     if (items.isEmpty()) {
         AgroEmptyState(
             icon = Icons.Rounded.AccountBalanceWallet,
@@ -1980,11 +2094,18 @@ private fun FinancePage(
             subtitle = "درآمدهای فروش و هزینه‌های گلخانه را برای محاسبه دقیق سود و زیان ثبت کنید.",
         )
     }
-    items.forEach { item ->
+    items.filter { item ->
+        when (salesFilter) {
+            "ALL" -> true
+            null -> item.greenhouseId == null
+            else -> item.greenhouseId == salesFilter
+        }
+    }.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editCategory by remember(item.id) { mutableStateOf(item.category) }
         var editAmount by remember(item.id) { mutableStateOf(item.amount.toString()) }
         var editDescription by remember(item.id) { mutableStateOf(item.description) }
+        var editGreenhouseId by remember(item.id) { mutableStateOf(item.greenhouseId) }
         val isIncome = item.type == "INCOME"
         AgroCard {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -2001,9 +2122,20 @@ private fun FinancePage(
                 fontWeight = FontWeight.Bold,
                 color = if (isIncome) AgroPrimary else AgroError,
             )
+            Text(
+                text = "گلخانه: " + (greenhouses.firstOrNull { it.id == item.greenhouseId }?.name ?: "بدون گلخانه"),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (item.greenhouseId == null) AgroWarning else AgroMuted,
+            )
             if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodySmall, color = AgroMuted)
             AnimatedVisibility(visible = editing) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AgroDropdownSelector(
+                        label = "گلخانه",
+                        selectedText = greenhouses.firstOrNull { it.id == editGreenhouseId }?.name ?: "بدون گلخانه",
+                        items = greenhouses.map { it.id to it.name },
+                        onSelect = { editGreenhouseId = it },
+                    )
                     AgroField("دسته‌بندی", editCategory) { editCategory = it }
                     AgroField("مبلغ", editAmount) { editAmount = it }
                     AgroField("شرح", editDescription) { editDescription = it }
@@ -2012,7 +2144,7 @@ private fun FinancePage(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(category = editCategory.trim(), amount = parseLocalizedRials(editAmount)!!, description = editDescription))
+                            onUpdate(item.copy(greenhouseId = editGreenhouseId, category = editCategory.trim(), amount = parseLocalizedRials(editAmount)!!, description = editDescription))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }

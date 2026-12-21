@@ -366,6 +366,12 @@ fun AgroDropdownSelector(
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (items.isEmpty()) {
+                DropdownMenuItem(
+                    text = { Text("موردی وجود ندارد؛ اول یک گلخانه بسازید", color = AgroWarning) },
+                    onClick = { expanded = false },
+                )
+            }
             items.forEach { (key, title) ->
                 DropdownMenuItem(
                     text = { Text(title) },
