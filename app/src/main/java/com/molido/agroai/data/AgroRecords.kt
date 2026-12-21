@@ -44,7 +44,7 @@ data class FarmActivityEntity(
     val title: String,
     val quantity: Double?,
     val unit: String?,
-    val cost: Double?,
+    val cost: Long?, // integer rials (Wave 1: money is never Double)
     val occurredAtEpochMillis: Long = System.currentTimeMillis(),
     val notes: String = "",
     val syncState: String = "LOCAL_ONLY"
@@ -67,7 +67,7 @@ data class FinancialEntryEntity(
     val greenhouseId: String?,
     val type: String,
     val category: String,
-    val amount: Double,
+    val amount: Long, // integer rials (Wave 1: money is never Double)
     val currency: String = "IRR",
     val occurredAtEpochMillis: Long = System.currentTimeMillis(),
     val description: String = ""
@@ -99,7 +99,7 @@ interface FarmActivityDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(item: FarmActivityEntity)
     @Query("SELECT * FROM farm_activities ORDER BY occurredAtEpochMillis DESC LIMIT 300") fun observeRecent(): Flow<List<FarmActivityEntity>>
     @Query("SELECT COUNT(*) FROM farm_activities") fun observeCount(): Flow<Int>
-    @Query("SELECT COALESCE(SUM(cost), 0) FROM farm_activities WHERE cost IS NOT NULL") fun observeCosts(): Flow<Double>
+    @Query("SELECT COALESCE(SUM(cost), 0) FROM farm_activities WHERE cost IS NOT NULL") fun observeCosts(): Flow<Long>
 }
 
 @Dao
@@ -116,5 +116,5 @@ interface FinanceDao {
     @Query("DELETE FROM financial_entries WHERE id = :id") suspend fun deleteById(id: String)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(item: FinancialEntryEntity)
     @Query("SELECT * FROM financial_entries ORDER BY occurredAtEpochMillis DESC LIMIT 300") fun observeAll(): Flow<List<FinancialEntryEntity>>
-    @Query("SELECT COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END), 0) FROM financial_entries") fun observeBalance(): Flow<Double>
+    @Query("SELECT COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END), 0) FROM financial_entries") fun observeBalance(): Flow<Long>
 }

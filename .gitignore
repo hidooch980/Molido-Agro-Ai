@@ -8,6 +8,9 @@ local.properties
 **/build/
 *.jks
 *.keystore
+*.p12
+*.pem
+*.key
 .env
 .env.*
 !.env.example

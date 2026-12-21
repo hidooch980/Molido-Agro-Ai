@@ -12,7 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
-/** Upgrading a v1.0.x (schema v7) database to v1.1.x (schema v8) must keep greenhouses writable. */
+/** Upgrading a v1.0.x (schema v7) database to 1.2.0 (schema v9) must keep greenhouses writable. */
 @RunWith(AndroidJUnit4::class)
 class GreenhouseUpgradeFromV7Test {
     @Test
@@ -57,7 +57,7 @@ class GreenhouseUpgradeFromV7Test {
         helper.close()
 
         val room = Room.databaseBuilder(context, AgroDatabase::class.java, name)
-            .addMigrations(AgroDatabase.MIGRATION_7_8)
+            .addMigrations(AgroDatabase.MIGRATION_7_8, AgroDatabase.MIGRATION_8_9)
             .build()
         try {
             runBlocking {

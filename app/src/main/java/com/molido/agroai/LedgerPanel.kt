@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.molido.agroai.data.AccountRole
 import com.molido.agroai.data.LedgerApi
+import com.molido.agroai.domain.formatRials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -141,7 +142,7 @@ fun LedgerPanel(context: Context, role: AccountRole?) {
                         modifier = Modifier.padding(top = 4.dp),
                     )
                     summary.accounts
-                        .filter { it.debit != 0.0 || it.credit != 0.0 }
+                        .filter { it.debit != 0L || it.credit != 0L }
                         .forEach { account ->
                             Text(
                                 "${account.code} ${account.name}: بدهکار ${formatAmount(account.debit)} / بستانکار ${formatAmount(account.credit)}",
@@ -159,5 +160,4 @@ fun LedgerPanel(context: Context, role: AccountRole?) {
     }
 }
 
-private fun formatAmount(value: Double): String =
-    if (value == value.toLong().toDouble()) value.toLong().toString() else String.format("%.2f", value)
+private fun formatAmount(value: Long): String = formatRials(value)

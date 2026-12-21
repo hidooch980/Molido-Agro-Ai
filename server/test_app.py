@@ -1,6 +1,6 @@
-import os, tempfile
-os.environ["MOLIDO_JWT_SECRET"]="test-secret-that-is-long-enough-for-hmac-sha256"
-os.environ["MOLIDO_DATA_KEY"]="eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg"
+import base64, os, secrets, tempfile
+os.environ.setdefault("MOLIDO_JWT_SECRET", secrets.token_hex(32))
+os.environ.setdefault("MOLIDO_DATA_KEY", base64.b64encode(secrets.token_bytes(32)).decode())
 from fastapi.testclient import TestClient
 import app
 

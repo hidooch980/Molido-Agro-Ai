@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SyncInboxEntity::class,
         BusinessRecordEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class AgroDatabase : RoomDatabase() {
@@ -35,6 +35,31 @@ abstract class AgroDatabase : RoomDatabase() {
 
     companion object {
 
+
+        /**
+         * Wave 1 (1.2.0): money columns become integer rials.
+         * farm_activities.cost and financial_entries.amount were REAL (Double); recreate both
+         * tables with INTEGER columns, rounding any fractional legacy value to the nearest rial.
+         * Quantities/areas stay REAL in this wave (documented remainder).
+         */
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS farm_activities_new (id TEXT NOT NULL, greenhouseId TEXT, cropCycleId TEXT, cropCode TEXT, type TEXT NOT NULL, title TEXT NOT NULL, quantity REAL, unit TEXT, cost INTEGER, occurredAtEpochMillis INTEGER NOT NULL, notes TEXT NOT NULL, syncState TEXT NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("INSERT INTO farm_activities_new (id, greenhouseId, cropCycleId, cropCode, type, title, quantity, unit, cost, occurredAtEpochMillis, notes, syncState) SELECT id, greenhouseId, cropCycleId, cropCode, type, title, quantity, unit, CASE WHEN cost IS NULL THEN NULL ELSE CAST(ROUND(cost) AS INTEGER) END, occurredAtEpochMillis, notes, syncState FROM farm_activities")
+                db.execSQL("DROP TABLE farm_activities")
+                db.execSQL("ALTER TABLE farm_activities_new RENAME TO farm_activities")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_farm_activities_greenhouseId ON farm_activities(greenhouseId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_farm_activities_cropCycleId ON farm_activities(cropCycleId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_farm_activities_type ON farm_activities(type)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_farm_activities_occurredAtEpochMillis ON farm_activities(occurredAtEpochMillis)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS financial_entries_new (id TEXT NOT NULL, greenhouseId TEXT, type TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL, occurredAtEpochMillis INTEGER NOT NULL, description TEXT NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("INSERT INTO financial_entries_new (id, greenhouseId, type, category, amount, currency, occurredAtEpochMillis, description) SELECT id, greenhouseId, type, category, CAST(ROUND(amount) AS INTEGER), currency, occurredAtEpochMillis, description FROM financial_entries")
+                db.execSQL("DROP TABLE financial_entries")
+                db.execSQL("ALTER TABLE financial_entries_new RENAME TO financial_entries")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_financial_entries_occurredAtEpochMillis ON financial_entries(occurredAtEpochMillis)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_financial_entries_greenhouseId ON financial_entries(greenhouseId)")
+            }
+        }
 
         val MIGRATION_7_8: Migration = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {

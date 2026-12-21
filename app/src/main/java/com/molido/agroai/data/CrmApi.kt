@@ -19,7 +19,7 @@ object CrmApi {
         val id: String,
         val title: String,
         val stage: String,
-        val estimatedValue: Double,
+        val estimatedValue: Long, // integer rials
         val currency: String,
         val notes: String,
     )
@@ -40,7 +40,7 @@ object CrmApi {
         val productId: String,
         val warehouseId: String,
         val quantity: Double,
-        val unitPrice: Double,
+        val unitPrice: Long, // integer rials per unit
         val unit: String,
     )
 
@@ -54,7 +54,7 @@ object CrmApi {
                         id = row.optString("id"),
                         title = row.optString("title"),
                         stage = row.optString("stage", "NEW"),
-                        estimatedValue = row.optDouble("estimatedValue", 0.0),
+                        estimatedValue = row.optRials("estimatedValue"),
                         currency = row.optString("currency", "IRR"),
                         notes = row.optString("notes"),
                     )
@@ -66,7 +66,7 @@ object CrmApi {
     suspend fun createLead(
         context: Context,
         title: String,
-        estimatedValue: Double,
+        estimatedValue: Long,
         stage: String = "NEW",
         notes: String = "",
     ): Lead = withContext(Dispatchers.IO) {
@@ -82,7 +82,7 @@ object CrmApi {
             id = row.optString("id"),
             title = row.optString("title", title.trim()),
             stage = row.optString("stage", stage),
-            estimatedValue = row.optDouble("estimatedValue", estimatedValue),
+            estimatedValue = row.optRials("estimatedValue", estimatedValue),
             currency = row.optString("currency", "IRR"),
             notes = row.optString("notes", notes.trim()),
         )
@@ -164,7 +164,7 @@ object CrmApi {
         productId: String,
         warehouseId: String,
         quantity: Double,
-        unitPrice: Double,
+        unitPrice: Long,
         unit: String,
         idempotencyKey: String,
     ): Harvest = withContext(Dispatchers.IO) {
@@ -189,7 +189,7 @@ object CrmApi {
             productId = productId,
             warehouseId = warehouseId.trim(),
             quantity = row.optDouble("quantity", quantity),
-            unitPrice = row.optDouble("unitPrice", unitPrice),
+            unitPrice = row.optRials("unitPrice", unitPrice),
             unit = unit,
         )
     }
