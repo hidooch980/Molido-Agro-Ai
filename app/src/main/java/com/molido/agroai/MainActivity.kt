@@ -1569,13 +1569,7 @@ private fun GreenhousePage(
             subtitle = "برای شروع، از دکمه «ثبت گلخانه جدید» اولین واحد گلخانه را اضافه کنید.",
         )
     }
-    items.filter { item ->
-        when (salesFilter) {
-            "ALL" -> true
-            null -> item.greenhouseId == null
-            else -> item.greenhouseId == salesFilter
-        }
-    }.forEach { item ->
+    items.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editName by remember(item.id) { mutableStateOf(item.name) }
         var editArea by remember(item.id) { mutableStateOf(item.areaSquareMeters.toString()) }
@@ -1813,13 +1807,7 @@ private fun ActivityPage(
             subtitle = "آبیاری، کوددهی، سم‌پاشی یا برداشت روزانه را از دکمه بالا ثبت کنید.",
         )
     }
-    items.filter { item ->
-        when (salesFilter) {
-            "ALL" -> true
-            null -> item.greenhouseId == null
-            else -> item.greenhouseId == salesFilter
-        }
-    }.forEach { item ->
+    items.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editTitle by remember(item.id) { mutableStateOf(item.title) }
         var editQuantity by remember(item.id) { mutableStateOf(item.quantity?.toString().orEmpty()) }
@@ -1915,13 +1903,7 @@ private fun StockPage(
             subtitle = "کود، بذر، سم و تجهیزات مصرفی را با حد هشدار ثبت کنید.",
         )
     }
-    items.filter { item ->
-        when (salesFilter) {
-            "ALL" -> true
-            null -> item.greenhouseId == null
-            else -> item.greenhouseId == salesFilter
-        }
-    }.forEach { item ->
+    items.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editName by remember(item.id) { mutableStateOf(item.name) }
         var editQty by remember(item.id) { mutableStateOf(item.quantity.toString()) }
