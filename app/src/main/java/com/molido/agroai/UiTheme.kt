@@ -4,6 +4,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -127,10 +134,10 @@ fun AgroSegmentedTabs(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (active) AgroPrimary else Color.Transparent)
-                        .clickable { onSelect(index) }
+                        .selectable(selected = active, role = Role.Tab) { onSelect(index) }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -172,7 +179,7 @@ fun AgroSectionHeader(
             )
             if (count != null) {
                 AgroBadge(
-                    text = count.toString(),
+                    text = count.toString().map { c -> if (c.isDigit()) "۰۱۲۳۴۵۶۷۸۹"[c - '0'] else c }.joinToString(""),
                     containerColor = AgroPrimaryContainer,
                     contentColor = AgroOnPrimaryContainer,
                 )
@@ -302,13 +309,28 @@ fun AgroField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
 ) {
+    val numeric = listOf("مبلغ", "قیمت", "مقدار", "مساحت", "ارزش", "تعداد", "وزن", "دما", "رطوبت").any { label.contains(it) }
+    val phone = label.contains("تماس") || label.contains("موبایل")
+    val ascii = listOf("نام کاربری", "کد دعوت", "شناسه", "ریپو", "ایمیل").any { label.contains(it) }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         modifier = modifier.fillMaxWidth(),
         singleLine = singleLine,
+        minLines = if (singleLine) 1 else 2,
         shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = when {
+                numeric -> KeyboardType.Decimal
+                phone -> KeyboardType.Phone
+                ascii -> KeyboardType.Ascii
+                else -> KeyboardType.Text
+            },
+            capitalization = if (ascii || numeric || phone) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
+            autoCorrectEnabled = !(ascii || numeric || phone),
+            imeAction = if (singleLine) ImeAction.Next else ImeAction.Default,
+        ),
     )
 }
 
@@ -354,5 +376,40 @@ fun AgroDropdownSelector(
                 )
             }
         }
+    }
+}
+
+/** Destructive action that always asks for confirmation first (no accidental deletes). */
+@Composable
+fun AgroConfirmDeleteButton(
+    label: String = "حذف",
+    itemName: String = "",
+    onConfirm: () -> Unit,
+) {
+    var showConfirm by remember { mutableStateOf(false) }
+    TextButton(onClick = { showConfirm = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(label, color = AgroError)
+    }
+    if (showConfirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            containerColor = AgroSurface,
+            title = { Text("حذف قطعی؟", fontWeight = FontWeight.Bold, color = AgroOnSurface) },
+            text = {
+                Text(
+                    if (itemName.isNotBlank()) "«$itemName» حذف شود؟ این کار برگشت‌پذیر نیست."
+                    else "این مورد حذف شود؟ این کار برگشت‌پذیر نیست.",
+                    color = AgroMuted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showConfirm = false; onConfirm() }) {
+                    Text("حذف", color = AgroError, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirm = false }) { Text("انصراف", color = AgroMuted) }
+            },
+        )
     }
 }

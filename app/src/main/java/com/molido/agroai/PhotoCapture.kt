@@ -38,7 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
 import java.util.UUID
 
-private val PhotoMuted = Color(0xFF5F6F66)
+private val PhotoMuted = AgroMuted
 
 /**
  * Evidence photo for a diagnosis note. The file stays in app-private storage: nothing is uploaded,

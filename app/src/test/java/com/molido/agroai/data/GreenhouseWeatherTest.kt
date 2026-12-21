@@ -92,29 +92,13 @@ class GreenhouseWeatherTest {
     }
 
     @Test
-    fun parsesOpenMeteoGeocodingJsonAndHandlesEmptyResults() {
-        val json = """
-            {
-              "results": [
-                {
-                  "name": "جیرفت",
-                  "latitude": 28.67806,
-                  "longitude": 57.74056,
-                  "admin1": "کرمان",
-                  "country": "ایران"
-                }
-              ]
-            }
-        """.trimIndent()
-        val parsed = GreenhouseWeatherEngine.parseGeocodingJson(json)
-        assertEquals(1, parsed.size)
-        assertEquals("جیرفت", parsed[0].name)
-        assertEquals("کرمان، ایران", parsed[0].region)
-        assertEquals("جیرفت، کرمان، ایران", parsed[0].displayName)
-        assertEquals(28.67806, parsed[0].latitude, 0.0001)
-        assertEquals(57.74056, parsed[0].longitude, 0.0001)
-
-        assertTrue(GreenhouseWeatherEngine.parseGeocodingJson("{}").isEmpty())
+    fun weatherLocationIsHidochOnly() {
+        // Elijah 2026-12-21: weather must be ONLY Hidoch — no presets, no picker.
+        assertEquals(GreenhouseWeatherEngine.DEFAULT_LOCATION, GreenhouseWeatherEngine.LOCATION)
+        assertEquals("هیدوچ", GreenhouseWeatherEngine.LOCATION.name)
+        val url = GreenhouseWeatherEngine.buildForecastUrl(GreenhouseWeatherEngine.LOCATION)
+        assertTrue(url.contains("latitude=27.0017"))
+        assertTrue(url.contains("longitude=62.1181"))
     }
 
     @Test

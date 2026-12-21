@@ -38,8 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val DiagnosisPanelColor = Color(0xFFFFFFFF)
-private val DiagnosisMuted = Color(0xFF5F6F66)
+private val DiagnosisPanelColor = AgroSurface
+private val DiagnosisMuted = AgroMuted
 private val DiagnosisCrops = listOf("cucumber", "tomato", "pepper", "strawberry")
 
 /** Rule-based symptom triage with an optional server-side IPM enrichment. */
@@ -87,8 +87,7 @@ fun DiagnosisPanel(context: Context, greenhouses: List<GreenhouseEntity> = empty
                             advice = null
                             status = "نشانه‌های مشاهده‌شده روی بوته را انتخاب کنید."
                         },
-                        label = { Text(name) },
-                        modifier = Modifier.fillMaxWidth()
+                        label = { Text(name) }
                     )
                 }
             }

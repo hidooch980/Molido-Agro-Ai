@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,10 +149,10 @@ private fun AgroApp() {
     val balance by db.financeDao().observeBalance().collectAsState(initial = 0L)
     val businessRecords by db.businessRecordDao().observeAll().collectAsState(initial = emptyList())
 
-    var tab by remember { mutableStateOf(Tab.HOME) }
-    var greenhouseSubTab by remember { mutableStateOf(GreenhouseSubTab.LIST) }
-    var cropSubTab by remember { mutableStateOf(CropSubTab.CYCLES) }
-    var financeSubTab by remember { mutableStateOf(FinanceSubTab.FINANCE) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var greenhouseSubTab by rememberSaveable { mutableStateOf(GreenhouseSubTab.LIST) }
+    var cropSubTab by rememberSaveable { mutableStateOf(CropSubTab.CYCLES) }
+    var financeSubTab by rememberSaveable { mutableStateOf(FinanceSubTab.FINANCE) }
     var quickCreateTarget by remember { mutableStateOf<String?>(null) }
 
     var accessToken by remember { mutableStateOf<String?>(null) }
@@ -189,11 +192,13 @@ private fun AgroApp() {
         return
     }
 
+    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+
     Scaffold(
         containerColor = AgroBackground,
         topBar = {
             Surface(color = AgroSurface, shadowElevation = 1.dp) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +222,7 @@ private fun AgroApp() {
                         }
                         Spacer(Modifier.width(8.dp))
                         AgroBadge(
-                            text = if (currentUser != null) "ابری متصل" else "آفلاین + ابری",
+                            text = if (remember(sessionTick) { SessionStore(context).isLocalProfile() }) "حالت محلی" else "ابری متصل",
                             containerColor = AgroPrimaryContainer,
                             contentColor = AgroOnPrimaryContainer,
                         )
@@ -235,7 +240,7 @@ private fun AgroApp() {
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = t.title, modifier = Modifier.size(22.dp)) },
+                        icon = { Icon(t.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
                         label = {
                             Text(
                                 text = t.title,
@@ -263,22 +268,28 @@ private fun AgroApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .verticalScroll(remember(tab, greenhouseSubTab, cropSubTab, financeSubTab) { androidx.compose.foundation.ScrollState(0) })
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (notice.isNotBlank()) {
                 Surface(
-                    color = AgroPrimaryContainer,
+                    color = if (notice.contains("خطا") || notice.contains("ناموفق") || notice.contains("نشد")) AgroErrorContainer else AgroPrimaryContainer,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = notice,
-                        color = AgroOnPrimaryContainer,
+                        color = if (notice.contains("خطا") || notice.contains("ناموفق") || notice.contains("نشد")) AgroError else AgroOnPrimaryContainer,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
                     )
+                    IconButton(onClick = { notice = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن پیام", tint = AgroMuted)
+                    }
+                    }
                 }
             }
 
@@ -974,7 +985,7 @@ private fun GitHubBackupPanel(db: AgroDatabase) {
             { token = it },
             label = { Text("توکن گیت‌هاب (Contents: Read & Write)") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -983,7 +994,7 @@ private fun GitHubBackupPanel(db: AgroDatabase) {
             { passphrase = it },
             label = { Text("گذرواژه پشتیبان (حداقل ${PortableBackupCipher.MIN_PASSPHRASE} نویسه)") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -992,7 +1003,7 @@ private fun GitHubBackupPanel(db: AgroDatabase) {
             { repeated = it },
             label = { Text("تکرار گذرواژه پشتیبان") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1258,7 +1269,7 @@ private fun AuthPanel(
             { password = it },
             label = { Text("گذرواژه (حداقل ۱۲ نویسه)") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1370,8 +1381,8 @@ private fun AuthPanel(
             }
             AnimatedVisibility(visible = showChangePassword) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("گذرواژه فعلی") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(nextPassword, { nextPassword = it }, label = { Text("گذرواژه جدید (حداقل ۱۲ نویسه)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("گذرواژه فعلی") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(nextPassword, { nextPassword = it }, label = { Text("گذرواژه جدید (حداقل ۱۲ نویسه)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
                     OutlinedButton(enabled = !busy, onClick = {
                         when {
                             nextPassword.length !in 12..256 -> passwordStatus = "گذرواژه جدید باید بین ۱۲ و ۲۵۶ نویسه باشد."
@@ -1457,7 +1468,7 @@ private fun GreenhousePage(
     ) {
         AgroField("نام گلخانه", name) { name = it; formError = "" }
         AgroField("مساحت (مترمربع)", area) { area = it; formError = "" }
-        AgroField("موقعیت یا توضیحات", location) { location = it }
+        AgroField("موقعیت یا توضیحات", location, { location = it }, singleLine = false)
         OptionChipGroup(
             label = "نوع کشت گلخانه",
             options = GreenhouseCatalog.CULTIVATION_TYPES,
@@ -1574,7 +1585,7 @@ private fun GreenhousePage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -1676,7 +1687,7 @@ private fun CropPage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -1789,7 +1800,7 @@ private fun ActivityPage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -1884,7 +1895,7 @@ private fun StockPage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -2009,7 +2020,7 @@ private fun FinancePage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }

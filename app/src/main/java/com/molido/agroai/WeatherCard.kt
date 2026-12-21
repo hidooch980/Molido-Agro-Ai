@@ -1,49 +1,33 @@
 package com.molido.agroai
 
-import com.molido.agroai.domain.parseLocalizedDouble
-import com.molido.agroai.domain.parseLocalizedInt
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +48,6 @@ import com.molido.agroai.data.GreenhouseWeatherAlert
 import com.molido.agroai.data.GreenhouseWeatherEngine
 import com.molido.agroai.data.GreenhouseWeatherStore
 import com.molido.agroai.data.WeatherAlertKind
-import com.molido.agroai.data.WeatherLocation
 import com.molido.agroai.data.WeatherSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,18 +63,18 @@ fun GreenhouseWeatherCard(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    var location by remember { mutableStateOf<WeatherLocation?>(null) }
+    // Weather is Hidoch only: no location picker, no other cities.
+    val location = GreenhouseWeatherEngine.DEFAULT_LOCATION
     var snapshot by remember { mutableStateOf<WeatherSnapshot?>(null) }
     var loading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("") }
-    var showPicker by remember { mutableStateOf(false) }
 
-    fun refreshWeather(target: WeatherLocation) {
+    fun refreshWeather() {
         scope.launch {
             loading = true
             statusMessage = ""
             val res = withContext(Dispatchers.IO) {
-                GreenhouseWeatherStore.fetchAndCacheWeather(context, target)
+                GreenhouseWeatherStore.fetchAndCacheWeather(context, location)
             }
             loading = false
             res.onSuccess { fresh ->
@@ -106,13 +88,14 @@ fun GreenhouseWeatherCard(
     }
 
     LaunchedEffect(revision) {
-        val (savedLoc, cached) = withContext(Dispatchers.IO) {
-            GreenhouseWeatherStore.savedLocation(context) to GreenhouseWeatherStore.cachedSnapshot(context)
+        // Migrates any previously saved non-Hidoch location and clears its cache.
+        val cached = withContext(Dispatchers.IO) {
+            GreenhouseWeatherStore.savedLocation(context)
+            GreenhouseWeatherStore.cachedSnapshot(context)
         }
-        location = savedLoc
         snapshot = cached
-        if (savedLoc != null && GreenhouseWeatherStore.isCacheStale(cached)) {
-            refreshWeather(savedLoc)
+        if (GreenhouseWeatherStore.isCacheStale(cached)) {
+            refreshWeather()
         }
     }
 
@@ -156,15 +139,14 @@ fun GreenhouseWeatherCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "آب‌وهوای محل گلخانه",
+                        text = "آب‌وهوای هیدوچ",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = AgroOnSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (activeLocation != null) {
-                        Row(
+                    Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
@@ -182,14 +164,12 @@ fun GreenhouseWeatherCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
                 }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (activeLocation != null) {
                     IconButton(
-                        onClick = { if (!loading) refreshWeather(activeLocation) },
+                        onClick = { if (!loading) refreshWeather() },
                         enabled = !loading,
                     ) {
                         if (loading) {
@@ -207,63 +187,12 @@ fun GreenhouseWeatherCard(
                             )
                         }
                     }
-                }
-                TextButton(onClick = { showPicker = true }) {
-                    Text(
-                        text = if (activeLocation == null) "انتخاب لوکیشن" else "تغییر لوکیشن",
-                        color = AgroPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
             }
         }
 
-        if (activeLocation == null) {
+        if (activeSnapshot == null) {
             Text(
-                text = "برای نمایش دمای زنده، پیش‌بینی ۳ روزه و هشدار سرمازدگی یا گرمای شدید، لوکیشن محل گلخانه را انتخاب کنید.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AgroMuted,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                GreenhouseWeatherEngine.PRESET_LOCATIONS.take(3).forEach { preset ->
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        GreenhouseWeatherStore.saveLocation(context, preset)
-                                    }
-                                    location = preset
-                                    snapshot = null
-                                    onWeatherChanged()
-                                    refreshWeather(preset)
-                                }
-                            },
-                        color = AgroSurfaceVariant,
-                        border = BorderStroke(1.dp, AgroOutline),
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text(
-                            text = preset.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AgroOnSurface,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
-                    }
-                }
-            }
-        } else if (activeSnapshot == null) {
-            Text(
-                text = if (loading) "در حال دریافت آب‌وهوای زنده هیدوچ / محل گلخانه..." else "هنوز اطلاعات آب‌وهوا ذخیره نشده است؛ روی دکمه بروزرسانی بزنید.",
+                text = if (loading) "در حال دریافت آب‌وهوای زنده هیدوچ..." else "هنوز اطلاعات آب‌وهوا ذخیره نشده است؛ روی دکمه بروزرسانی بزنید.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AgroMuted,
             )
@@ -302,7 +231,7 @@ fun GreenhouseWeatherCard(
                 ) {
                     WeatherMetricPill(
                         icon = Icons.Rounded.WaterDrop,
-                        label = "رطوبت ${activeSnapshot.humidityPercent}%",
+                        label = "رطوبت ${GreenhouseWeatherEngine.formatNumber(activeSnapshot.humidityPercent.toDouble())}٪",
                     )
                     WeatherMetricPill(
                         icon = Icons.Rounded.Air,
@@ -363,7 +292,7 @@ fun GreenhouseWeatherCard(
                                 )
                                 if (day.precipitationProbabilityMax != null && day.precipitationProbabilityMax > 0) {
                                     Text(
-                                        text = "بارش ${day.precipitationProbabilityMax}%",
+                                        text = "بارش ${GreenhouseWeatherEngine.formatNumber((day.precipitationProbabilityMax ?: 0).toDouble())}٪",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = AgroMuted,
                                         maxLines = 1,
@@ -394,24 +323,6 @@ fun GreenhouseWeatherCard(
         }
     }
 
-    if (showPicker) {
-        WeatherLocationPickerDialog(
-            currentLocation = activeLocation,
-            onDismiss = { showPicker = false },
-            onSelectLocation = { picked ->
-                showPicker = false
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        GreenhouseWeatherStore.saveLocation(context, picked)
-                    }
-                    location = picked
-                    snapshot = null
-                    onWeatherChanged()
-                    refreshWeather(picked)
-                }
-            },
-        )
-    }
 }
 
 @Composable
@@ -483,222 +394,6 @@ private fun WeatherAlertBanner(alert: GreenhouseWeatherAlert) {
                     text = alert.advice,
                     style = MaterialTheme.typography.labelSmall,
                     color = AgroOnSurface,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeatherLocationPickerDialog(
-    currentLocation: WeatherLocation?,
-    onDismiss: () -> Unit,
-    onSelectLocation: (WeatherLocation) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var searchResults by remember { mutableStateOf<List<WeatherLocation>>(emptyList()) }
-    var searchError by remember { mutableStateOf("") }
-
-    var showManual by remember { mutableStateOf(false) }
-    var manualName by remember { mutableStateOf(currentLocation?.name.orEmpty()) }
-    var manualLat by remember { mutableStateOf(currentLocation?.latitude?.toString().orEmpty()) }
-    var manualLon by remember { mutableStateOf(currentLocation?.longitude?.toString().orEmpty()) }
-    var manualError by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = AgroSurface,
-        title = {
-            Text(
-                text = "انتخاب لوکیشن محل گلخانه",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = AgroOnSurface,
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it; searchError = "" },
-                    label = { Text("جستجوی شهر یا منطقه (مثلاً هیدوچ، جیرفت)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = {
-                        scope.launch {
-                            searching = true
-                            searchError = ""
-                            val res = withContext(Dispatchers.IO) {
-                                GreenhouseWeatherStore.searchLocations(query)
-                            }
-                            searching = false
-                            res.onSuccess { list ->
-                                searchResults = list
-                                if (list.isEmpty()) {
-                                    searchError = "نتیجه‌ای پیدا نشد؛ نام شهر را به فارسی یا انگلیسی امتحان کنید."
-                                }
-                            }.onFailure { err ->
-                                searchError = err.message ?: "خطا در جستجوی شهر"
-                            }
-                        }
-                    },
-                    enabled = !searching && query.trim().length >= 2,
-                    colors = ButtonDefaults.buttonColors(containerColor = AgroPrimary),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (searching) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    } else {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text("جستجوی شهر")
-                }
-
-                if (searchError.isNotBlank()) {
-                    Text(searchError, style = MaterialTheme.typography.labelSmall, color = AgroError)
-                }
-
-                if (searchResults.isNotEmpty()) {
-                    Text(
-                        text = "نتایج جستجو",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = AgroPrimary,
-                    )
-                    searchResults.forEach { loc ->
-                        LocationOptionRow(loc = loc, onClick = { onSelectLocation(loc) })
-                    }
-                    HorizontalDivider(color = AgroOutline)
-                }
-
-                Text(
-                    text = "مناطق گلخانه‌ای پرکاربرد",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = AgroOnSurface,
-                )
-                GreenhouseWeatherEngine.PRESET_LOCATIONS.forEach { preset ->
-                    LocationOptionRow(loc = preset, onClick = { onSelectLocation(preset) })
-                }
-
-                HorizontalDivider(color = AgroOutline)
-                TextButton(
-                    onClick = { showManual = !showManual },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = if (showManual) "بستن ورود دستی مختصات" else "ورود دستی عرض و طول جغرافیایی",
-                        color = AgroPrimary,
-                    )
-                }
-
-                if (showManual) {
-                    OutlinedTextField(
-                        value = manualName,
-                        onValueChange = { manualName = it; manualError = "" },
-                        label = { Text("نام محل گلخانه") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = manualLat,
-                            onValueChange = { manualLat = it; manualError = "" },
-                            label = { Text("عرض (Lat)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = manualLon,
-                            onValueChange = { manualLon = it; manualError = "" },
-                            label = { Text("طول (Lon)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (manualError.isNotBlank()) {
-                        Text(manualError, style = MaterialTheme.typography.labelSmall, color = AgroError)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val lat = parseLocalizedDouble(manualLat)
-                            val lon = parseLocalizedDouble(manualLon)
-                            val name = manualName.trim().ifEmpty { "گلخانه من" }
-                            if (lat == null || lon == null || !GreenhouseWeatherEngine.isValidCoordinates(lat, lon)) {
-                                manualError = "مختصات نامعتبر است (عرض بین -90 تا 90 و طول بین -180 تا 180)."
-                            } else {
-                                onSelectLocation(WeatherLocation(name = name, latitude = lat, longitude = lon))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("ذخیره مختصات دستی", color = AgroPrimary)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("بستن", color = AgroMuted)
-            }
-        },
-    )
-}
-
-@Composable
-private fun LocationOptionRow(loc: WeatherLocation, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = AgroSurfaceVariant,
-        border = BorderStroke(1.dp, AgroOutline),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.LocationOn,
-                contentDescription = null,
-                tint = AgroPrimary,
-                modifier = Modifier.size(18.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = loc.displayName,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AgroOnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${GreenhouseWeatherEngine.formatNumber(loc.latitude)}, ${GreenhouseWeatherEngine.formatNumber(loc.longitude)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AgroMuted,
                 )
             }
         }
