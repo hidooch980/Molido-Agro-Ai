@@ -264,20 +264,19 @@ private fun AgroApp() {
             }
         },
     ) { padding ->
+        // Notice stays pinned above the scroll area: feedback for an action taken
+        // at the bottom of a long page must be visible without scrolling back up.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .imePadding()
-                .verticalScroll(remember(tab, greenhouseSubTab, cropSubTab, financeSubTab) { androidx.compose.foundation.ScrollState(0) })
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .imePadding(),
         ) {
             if (notice.isNotBlank()) {
                 Surface(
                     color = if (notice.contains("خطا") || notice.contains("ناموفق") || notice.contains("نشد")) AgroErrorContainer else AgroPrimaryContainer,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -293,6 +292,14 @@ private fun AgroApp() {
                 }
             }
 
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(remember(tab, greenhouseSubTab, cropSubTab, financeSubTab) { androidx.compose.foundation.ScrollState(0) })
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
             if (true) {
                 when (tab) {
                     Tab.HOME -> {
@@ -654,6 +661,7 @@ private fun AgroApp() {
                         }
                     }
                 }
+            }
             }
         }
     }

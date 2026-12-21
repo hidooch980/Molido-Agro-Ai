@@ -183,7 +183,10 @@ class MainActivityUiTest {
             "ثبت مشتری نتیجه نداد؛ وضعیت صفحه:" + System.lineSeparator() + composeRule.onRoot().printToString(),
             noticeVisible(saved)
         )
-        composeRule.onNodeWithText(saved, substring = true).performScrollTo().assertIsDisplayed()
+        // Notice is pinned above the scroll area, so it must be visible
+        // immediately after saving without scrolling back to the top.
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(saved, substring = true).assertIsDisplayed()
     }
 
     @Test
