@@ -1,6 +1,7 @@
 package com.molido.agroai
 
 import com.molido.agroai.domain.parseLocalizedDouble
+import com.molido.agroai.domain.parseLocalizedRials
 import com.molido.agroai.domain.parseLocalizedInt
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -43,7 +44,7 @@ private val businessKinds = listOf(
 fun CrmErpPage(
     accountId: String?,
     legacyRecords: List<com.molido.agroai.data.BusinessRecordEntity>,
-    onLegacySave: (String, String, String, Double) -> Unit,
+    onLegacySave: (String, String, String, Long) -> Unit,
     onNotice: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -213,7 +214,7 @@ fun CrmErpPage(
                         }
                         Button(
                             onClick = {
-                                val value = parseLocalizedDouble(price)
+                                val value = parseLocalizedRials(price)
                                 if (name.trim().length < 2 || value == null || value < 0) onNotice("نام و قیمت معتبر محصول را وارد کنید.")
                                 else persist("product", JSONObject().put("sku", "LOCAL-" + UUID.randomUUID().toString().take(8)).put("name", name.trim()).put("unit", unit).put("salePrice", value).put("purchasePrice", 0))
                             },
@@ -227,7 +228,7 @@ fun CrmErpPage(
                         AgroField("ارزش پیش‌بینی‌شده", price) { price = it }
                         Button(
                             onClick = {
-                                val value = parseLocalizedDouble(price)
+                                val value = parseLocalizedRials(price)
                                 if (customerId.isBlank() || subject.trim().length < 2 || value == null || value < 0) onNotice("شناسه مشتری، عنوان و ارزش معتبر لازم است.")
                                 else persist("opportunity", JSONObject().put("customerId", customerId.trim()).put("title", subject.trim()).put("stage", "LEAD").put("expectedValue", value))
                             },
@@ -257,7 +258,7 @@ fun CrmErpPage(
                         }
                         Button(
                             onClick = {
-                                val q = parseLocalizedDouble(quantity); val p = parseLocalizedDouble(price)
+                                val q = parseLocalizedDouble(quantity); val p = parseLocalizedRials(price)
                                 if (customerId.isBlank() || productId.isBlank() || q == null || q <= 0 || p == null || p < 0) onNotice("شناسه تأمین‌کننده، محصول، مقدار و قیمت را بررسی کنید.")
                                 else persist("purchase_order", JSONObject().put("partyId", customerId.trim()).put("status", "DRAFT").put("lines", JSONArray().put(JSONObject().put("productId", productId.trim()).put("quantity", q).put("unitPrice", p))))
                             },
@@ -289,7 +290,7 @@ fun CrmErpPage(
                         }
                         Button(
                             onClick = {
-                                val q = parseLocalizedDouble(quantity); val p = parseLocalizedDouble(price)
+                                val q = parseLocalizedDouble(quantity); val p = parseLocalizedRials(price)
                                 if (customerId.isBlank() || productId.isBlank() || q == null || q <= 0 || p == null || p < 0) onNotice("شناسه مشتری، محصول، مقدار و قیمت را بررسی کنید.")
                                 else persist("sales_order", JSONObject().put("partyId", customerId.trim()).put("status", "DRAFT").put("lines", JSONArray().put(JSONObject().put("productId", productId.trim()).put("quantity", q).put("unitPrice", p))))
                             },

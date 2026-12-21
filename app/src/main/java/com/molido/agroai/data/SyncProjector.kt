@@ -36,6 +36,9 @@ class SyncProjector(private val database: AgroDatabase) {
         fun optionalInt(key: String): Int? = if (present(key)) payload.optInt(key) else null
         fun optionalLong(key: String): Long? = if (present(key)) payload.optLong(key) else null
         fun nullableDouble(key: String): Double? = if (present(key)) payload.getDouble(key) else null
+        // Money is integer rials since 1.2.0; legacy payloads may carry a fractional Double.
+        fun nullableRials(key: String): Long? = if (present(key)) Math.round(payload.getDouble(key)) else null
+        fun rials(key: String): Long = Math.round(payload.getDouble(key))
         when (entityType) {
             "greenhouse" -> database.greenhouseDao().upsert(GreenhouseEntity(
                 id = entityId,
@@ -61,7 +64,7 @@ class SyncProjector(private val database: AgroDatabase) {
                 optionalString("cropCycleId"),
                 optionalString("cropCode"),
                 payload.getString("type"), payload.getString("title"), nullableDouble("quantity"),
-                optionalString("unit"), nullableDouble("cost"),
+                optionalString("unit"), nullableRials("cost"),
                 payload.optLong("occurredAtEpochMillis", System.currentTimeMillis()), payload.optString("notes")
             ))
             "inventory_item" -> database.inventoryDao().upsert(InventoryItemEntity(
@@ -72,7 +75,7 @@ class SyncProjector(private val database: AgroDatabase) {
             "financial_entry" -> database.financeDao().upsert(FinancialEntryEntity(
                 entityId,
                 optionalString("greenhouseId"),
-                payload.getString("type"), payload.optString("category"), payload.getDouble("amount"),
+                payload.getString("type"), payload.optString("category"), rials("amount"),
                 payload.optString("currency", "IRR"),
                 payload.optLong("occurredAtEpochMillis", System.currentTimeMillis()),
                 payload.optString("description")

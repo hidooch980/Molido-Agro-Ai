@@ -14,7 +14,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class AgroDatabaseMigrationTest {
     @Test
-    fun migrationsOneToSevenPreserveLegacyDataAndCreateCrmErpStore() {
+    fun migrationsOneToNinePreserveLegacyDataAndCreateCrmErpStore() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "agro-migration-${UUID.randomUUID()}.db"
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -38,6 +38,20 @@ class AgroDatabaseMigrationTest {
             AgroDatabase.MIGRATION_5_6.migrate(db)
             AgroDatabase.MIGRATION_6_7.migrate(db)
             AgroDatabase.MIGRATION_7_8.migrate(db)
+            // Wave 1 (1.2.0): fractional legacy money rounds to integer rials in MIGRATION_8_9.
+            db.execSQL("INSERT INTO financial_entries VALUES ('fin-1',NULL,'EXPENSE','نهاده',4500000.6,'IRR',100,'legacy')")
+            db.execSQL("INSERT INTO farm_activities VALUES ('act-1',NULL,NULL,NULL,'IRRIGATION','آبیاری',10.5,'لیتر',250000.4,100,'','LOCAL_ONLY')")
+            AgroDatabase.MIGRATION_8_9.migrate(db)
+            val money = db.query("SELECT amount, typeof(amount) FROM financial_entries WHERE id='fin-1'")
+            assertTrue(money.moveToFirst())
+            assertEquals(4500001L, money.getLong(0))
+            assertEquals("integer", money.getString(1))
+            money.close()
+            val cost = db.query("SELECT cost, quantity FROM farm_activities WHERE id='act-1'")
+            assertTrue(cost.moveToFirst())
+            assertEquals(250000L, cost.getLong(0))
+            assertEquals(10.5, cost.getDouble(1), 0.0)
+            cost.close()
             val metadata = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='app_metadata'")
             val inbox = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='sync_inbox'")
             val business = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='business_records'")

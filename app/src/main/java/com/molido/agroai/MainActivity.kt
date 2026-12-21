@@ -44,7 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.molido.agroai.data.*
+import com.molido.agroai.domain.formatRials
 import com.molido.agroai.domain.parseLocalizedDouble
+import com.molido.agroai.domain.parseLocalizedRials
 import com.molido.agroai.domain.parseLocalizedInt
 import com.molido.agroai.domain.CropCatalog
 import com.molido.agroai.domain.GreenhouseCatalog
@@ -141,7 +143,7 @@ private fun AgroApp() {
     val activities by db.farmActivityDao().observeRecent().collectAsState(initial = emptyList())
     val stock by db.inventoryDao().observeAll().collectAsState(initial = emptyList())
     val finance by db.financeDao().observeAll().collectAsState(initial = emptyList())
-    val balance by db.financeDao().observeBalance().collectAsState(initial = 0.0)
+    val balance by db.financeDao().observeBalance().collectAsState(initial = 0L)
     val businessRecords by db.businessRecordDao().observeAll().collectAsState(initial = emptyList())
 
     var tab by remember { mutableStateOf(Tab.HOME) }
@@ -306,6 +308,7 @@ private fun AgroApp() {
                             onQuickFinance = { tab = Tab.FINANCE; financeSubTab = FinanceSubTab.FINANCE; quickCreateTarget = "FINANCE" },
                             onQuickDiagnosis = { tab = Tab.GREENHOUSE; greenhouseSubTab = GreenhouseSubTab.DIAGNOSIS },
                         )
+                        CloudLimitedNotice(context)
                         TeamInvitesCard(
                             context = context,
                             greenhouses = greenhouses,
@@ -608,7 +611,7 @@ private fun HomeDashboard(
     activities: List<FarmActivityEntity>,
     stock: List<InventoryItemEntity>,
     finance: List<FinancialEntryEntity>,
-    balance: Double,
+    balance: Long,
     onNavigateGreenhouses: () -> Unit,
     onNavigateCrops: () -> Unit,
     onNavigateFinance: () -> Unit,
@@ -646,10 +649,10 @@ private fun HomeDashboard(
         )
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val negative = balance < 0.0
+        val negative = balance < 0L
         KpiCard(
             title = "تراز مالی (ریال)",
-            value = balance.asMoney(),
+            value = formatRials(balance),
             subtitle = "${finance.size} سند ثبت‌شده",
             icon = Icons.Rounded.AccountBalanceWallet,
             tint = if (negative) AgroError else AgroPrimary,
@@ -1685,7 +1688,7 @@ private fun ActivityPage(
     items: List<FarmActivityEntity>,
     autoOpenCreate: Boolean,
     onAutoOpenConsumed: () -> Unit,
-    onSave: (String?, String?, String, String, Double?, String?, Double?, String) -> Unit,
+    onSave: (String?, String?, String, String, Double?, String?, Long?, String) -> Unit,
     onUpdate: (FarmActivityEntity) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -1732,10 +1735,10 @@ private fun ActivityPage(
         AgroField("یادداشت", notes) { notes = it }
         Button(
             onClick = {
-                onSave(greenhouse.ifBlank { null }, null, type, title, parseLocalizedDouble(qty), unit, parseLocalizedDouble(cost), notes)
+                onSave(greenhouse.ifBlank { null }, null, type, title, parseLocalizedDouble(qty), unit, parseLocalizedRials(cost), notes)
                 title = ""; qty = ""; cost = ""; notes = ""; showForm = false
             },
-            enabled = title.isNotBlank() && (qty.isBlank() || (parseLocalizedDouble(qty)?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (parseLocalizedDouble(cost)?.let { it.isFinite() && it >= 0.0 } == true)),
+            enabled = title.isNotBlank() && (qty.isBlank() || (parseLocalizedDouble(qty)?.let { it.isFinite() && it >= 0.0 } == true)) && (cost.isBlank() || (parseLocalizedRials(cost)?.let { it >= 0L } == true)),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ثبت عملیات") }
@@ -1762,7 +1765,7 @@ private fun ActivityPage(
                 AgroBadge(text = label)
             }
             Text(
-                (item.quantity?.let { "${it.asMoney()} ${item.unit ?: ""}" } ?: "بدون مقدار") + (item.cost?.let { " • هزینه ${it.asMoney()} ریال" } ?: ""),
+                (item.quantity?.let { "${it.asMoney()} ${item.unit ?: ""}" } ?: "بدون مقدار") + (item.cost?.let { " • هزینه ${formatRials(it)} ریال" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = AgroMuted,
             )
@@ -1774,11 +1777,11 @@ private fun ActivityPage(
                     AgroField("هزینه (ریال)", editCost) { editCost = it }
                     AgroField("یادداشت", editNotes) { editNotes = it }
                     Button(
-                        enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || (parseLocalizedDouble(editQuantity)?.let { it.isFinite() && it >= 0 } == true)) && (editCost.isBlank() || (parseLocalizedDouble(editCost)?.let { it.isFinite() && it >= 0 } == true)),
+                        enabled = editTitle.isNotBlank() && (editQuantity.isBlank() || (parseLocalizedDouble(editQuantity)?.let { it.isFinite() && it >= 0 } == true)) && (editCost.isBlank() || (parseLocalizedRials(editCost)?.let { it >= 0L } == true)),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(title = editTitle.trim(), quantity = parseLocalizedDouble(editQuantity), cost = parseLocalizedDouble(editCost), notes = editNotes))
+                            onUpdate(item.copy(title = editTitle.trim(), quantity = parseLocalizedDouble(editQuantity), cost = parseLocalizedRials(editCost), notes = editNotes))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
@@ -1890,10 +1893,10 @@ private fun StockPage(
 @Composable
 private fun FinancePage(
     items: List<FinancialEntryEntity>,
-    balance: Double,
+    balance: Long,
     autoOpenCreate: Boolean,
     onAutoOpenConsumed: () -> Unit,
-    onSave: (String, String, Double, String) -> Unit,
+    onSave: (String, String, Long, String) -> Unit,
     onUpdate: (FinancialEntryEntity) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -1915,20 +1918,20 @@ private fun FinancePage(
     AgroCard {
         Text("تراز خالص (ریال)", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
         Text(
-            text = balance.asMoney(),
+            text = formatRials(balance),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = if (balance < 0.0) AgroError else AgroPrimary,
+            color = if (balance < 0L) AgroError else AgroPrimary,
         )
         HorizontalDivider(color = AgroOutline)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("کل درآمد", style = MaterialTheme.typography.labelSmall, color = AgroMuted)
-                Text(totalIncome.asMoney(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroPrimary)
+                Text(formatRials(totalIncome), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroPrimary)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("کل هزینه", style = MaterialTheme.typography.labelSmall, color = AgroMuted)
-                Text(totalExpense.asMoney(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroError)
+                Text(formatRials(totalExpense), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroError)
             }
         }
     }
@@ -1949,10 +1952,10 @@ private fun FinancePage(
         AgroField("شرح سند", description) { description = it }
         Button(
             onClick = {
-                onSave(type, category, parseLocalizedDouble(amount)!!, description)
+                onSave(type, category, parseLocalizedRials(amount)!!, description)
                 amount = ""; description = ""; showForm = false
             },
-            enabled = parseLocalizedDouble(amount)?.let { it.isFinite() && it > 0.0 } == true,
+            enabled = parseLocalizedRials(amount)?.let { it > 0L } == true,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ثبت سند مالی") }
@@ -1982,7 +1985,7 @@ private fun FinancePage(
                 )
             }
             Text(
-                text = "${item.amount.asMoney()} ریال",
+                text = "${formatRials(item.amount)} ریال",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (isIncome) AgroPrimary else AgroError,
@@ -1994,11 +1997,11 @@ private fun FinancePage(
                     AgroField("مبلغ", editAmount) { editAmount = it }
                     AgroField("شرح", editDescription) { editDescription = it }
                     Button(
-                        enabled = editCategory.isNotBlank() && parseLocalizedDouble(editAmount)?.let { it.isFinite() && it > 0 } == true,
+                        enabled = editCategory.isNotBlank() && parseLocalizedRials(editAmount)?.let { it > 0L } == true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(category = editCategory.trim(), amount = parseLocalizedDouble(editAmount)!!, description = editDescription))
+                            onUpdate(item.copy(category = editCategory.trim(), amount = parseLocalizedRials(editAmount)!!, description = editDescription))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
@@ -2013,3 +2016,26 @@ private fun FinancePage(
 }
 
 private fun Double.asMoney(): String = String.format(java.util.Locale("fa", "IR"), "%,.0f", this)
+/**
+ * Wave 1 honest labelling: the default free Supabase cloud is a subset of the self-hosted
+ * API. Say so in the app, with the exact missing capabilities, instead of letting ERP
+ * features fail silently. Full parity needs the self-hosted server (see docs/IMPLEMENTATION_STATUS.md).
+ */
+@Composable
+private fun CloudLimitedNotice(context: android.content.Context) {
+    val isCloud = remember(context) { ServerConfig.isSupabaseUrl(ServerConfig.baseUrl(context)) }
+    if (!isCloud) return
+    Surface(
+        color = AgroPrimaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = "حالت ابری محدود: ابر پیش‌فرض فقط ورود، همگام‌سازی، سرنخ و فعالیت CRM، محصول، برداشت، گزارش مالی، سنسور و دعوت تیمی را دارد. " +
+                "سفارش فروش/خرید، تسویه، انبار پیشرفته و FEFO، لات و مرجوعی، بهای تمام‌شده دوره کشت و تشخیص بیماری سمت سرور روی ابر پیش‌فرض نیستند و به سرور خودمیزبان نیاز دارند.",
+            color = AgroOnPrimaryContainer,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+    }
+}

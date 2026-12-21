@@ -1,6 +1,8 @@
 package com.molido.agroai
 
+import com.molido.agroai.domain.formatRials
 import com.molido.agroai.domain.parseLocalizedDouble
+import com.molido.agroai.domain.parseLocalizedRials
 import com.molido.agroai.domain.parseLocalizedInt
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
@@ -119,10 +121,10 @@ fun CrmPanel(
             OutlinedTextField(leadNotes, { leadNotes = it }, label = { Text("یادداشت") }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(enabled = !busy, onClick = {
                 val title = leadTitle.trim()
-                val value = parseLocalizedDouble(leadValue)
+                val value = parseLocalizedRials(leadValue)
                 when {
                     title.length < 2 -> status = "عنوان سرنخ باید حداقل ۲ نویسه باشد."
-                    value == null || !value.isFinite() || value < 0 -> status = "ارزش برآوردی باید عددی صفر یا بزرگ‌تر باشد."
+                    value == null || value < 0 -> status = "ارزش برآوردی باید عددی صفر یا بزرگ‌تر باشد."
                     else -> {
                         busy = true
                         scope.launch {
@@ -149,7 +151,7 @@ fun CrmPanel(
                 leads.take(6).forEach { lead ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "${lead.title} • ${formatMoney(lead.estimatedValue)} ${lead.currency}",
+                            "${lead.title} • ${formatRials(lead.estimatedValue)} ${lead.currency}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -288,7 +290,7 @@ fun CrmPanel(
                         val cycleId = harvestCycleId
                         val productId = harvestProductId
                         val quantity = parseLocalizedDouble(harvestQuantity)
-                        val price = parseLocalizedDouble(harvestPrice)
+                        val price = parseLocalizedRials(harvestPrice)
                         val unit = products.firstOrNull { it.id == productId }?.unit ?: "kg"
                         when {
                             greenhouseId == null -> status = "گلخانه را انتخاب کنید."
@@ -296,7 +298,7 @@ fun CrmPanel(
                             productId == null -> status = "محصول را انتخاب کنید."
                             harvestWarehouse.isBlank() -> status = "انبار مقصد را وارد کنید."
                             quantity == null || !quantity.isFinite() || quantity <= 0 -> status = "مقدار برداشت باید بزرگ‌تر از صفر باشد."
-                            price == null || !price.isFinite() || price < 0 -> status = "قیمت واحد باید عدد معتبر صفر یا بزرگ‌تر باشد."
+                            price == null || price < 0 -> status = "قیمت واحد باید عدد معتبر صفر یا بزرگ‌تر باشد."
                             else -> {
                                 val warehouse = harvestWarehouse.trim()
                                 val payload = listOf(greenhouseId, cycleId, productId, warehouse, quantity.toString(), price.toString(), unit)
@@ -346,5 +348,6 @@ fun CrmPanel(
     }
 }
 
+// Quantity display only (harvest kg etc.); money uses formatRials (integer rials).
 private fun formatMoney(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else String.format("%.1f", value)

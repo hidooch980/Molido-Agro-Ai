@@ -40,7 +40,7 @@ class LocalBackupTest {
                 greenhouseId = null,
                 type = "EXPENSE",
                 category = "کود",
-                amount = 4_500_000.0,
+                amount = 4_500_000L,
                 description = "خرید کود"
             )
         )

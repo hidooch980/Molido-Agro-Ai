@@ -11,13 +11,13 @@ import org.json.JSONObject
  * shown in the account panel is something the account can actually act on.
  */
 object LedgerApi {
-    data class Line(val accountCode: String, val debit: Double, val credit: Double, val description: String)
+    data class Line(val accountCode: String, val debit: Long, val credit: Long, val description: String) // integer rials
 
     data class Journal(
         val id: String,
         val description: String,
         val currency: String,
-        val totalDebit: Double,
+        val totalDebit: Long, // integer rials
         val status: String,
         val lines: List<Line>,
     )
@@ -26,8 +26,8 @@ object LedgerApi {
         val code: String,
         val name: String,
         val type: String,
-        val debit: Double,
-        val credit: Double,
+        val debit: Long, // integer rials
+        val credit: Long,
     )
 
     data class Report(val accounts: List<AccountTotal>, val journalCount: Int)
@@ -43,7 +43,7 @@ object LedgerApi {
                         id = item.optString("id"),
                         description = item.optString("description"),
                         currency = item.optString("currency", "IRR"),
-                        totalDebit = item.optDouble("totalDebit", 0.0),
+                        totalDebit = item.optRials("totalDebit"),
                         status = item.optString("status", "PENDING_APPROVAL"),
                         lines = parseLines(item),
                     )
@@ -74,8 +74,8 @@ object LedgerApi {
                             code = row.optString("code"),
                             name = row.optString("name"),
                             type = row.optString("type"),
-                            debit = row.optDouble("debit", 0.0),
-                            credit = row.optDouble("credit", 0.0),
+                            debit = row.optRials("debit"),
+                            credit = row.optRials("credit"),
                         )
                     )
                 }
@@ -92,8 +92,8 @@ object LedgerApi {
                 add(
                     Line(
                         accountCode = line.optString("accountCode"),
-                        debit = line.optDouble("debit", 0.0),
-                        credit = line.optDouble("credit", 0.0),
+                        debit = line.optRials("debit"),
+                        credit = line.optRials("credit"),
                         description = line.optString("description"),
                     )
                 )
