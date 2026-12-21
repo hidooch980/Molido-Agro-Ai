@@ -8,6 +8,8 @@ import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,10 +42,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-private val CrmPanelColor = Color(0xFFFFFFFF)
-private val CrmMuted = Color(0xFF5F6F66)
-private val CrmWarning = Color(0xFF8A5A00)
-private val CrmPositive = Color(0xFF1B6B4A)
+private val CrmPanelColor = AgroSurface
+private val CrmMuted = AgroMuted
+private val CrmWarning = AgroWarning
+private val CrmPositive = AgroPrimary
 
 private val LeadStageLabels = mapOf(
     "NEW" to "جدید",
@@ -57,6 +59,7 @@ private val LeadStageLabels = mapOf(
  * CRM leads/activities and the harvest posting, which is the one place where a field record
  * (harvest) must reach the server directly because it moves ERP stock in the same transaction.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrmPanel(
     context: Context,
@@ -81,7 +84,7 @@ fun CrmPanel(
     var harvestGreenhouseId by remember { mutableStateOf<String?>(null) }
     var harvestCycleId by remember { mutableStateOf<String?>(null) }
     var harvestProductId by remember { mutableStateOf<String?>(null) }
-    var harvestWarehouse by remember { mutableStateOf("WH-1") }
+    var harvestWarehouse by remember { mutableStateOf("") }
     var harvestQuantity by remember { mutableStateOf("") }
     var harvestPrice by remember { mutableStateOf("0") }
     var pendingHarvestPayload by remember { mutableStateOf<List<String>?>(null) }
@@ -148,13 +151,13 @@ fun CrmPanel(
 
             if (leads.isNotEmpty()) {
                 HorizontalDivider(color = CrmMuted.copy(alpha = 0.3f))
-                leads.take(6).forEach { lead ->
+                leads.forEach { lead ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "${lead.title} • ${formatRials(lead.estimatedValue)} ${lead.currency}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             CrmApi.leadStages.forEach { stage ->
                                 FilterChip(
                                     selected = lead.stage == stage,
@@ -182,19 +185,19 @@ fun CrmPanel(
 
             HorizontalDivider(color = CrmMuted.copy(alpha = 0.3f))
             Text("فعالیت جدید", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CrmApi.activityTypes.forEach { type ->
                     FilterChip(
                         selected = activityType == type,
                         onClick = { activityType = type },
-                        label = { Text(type, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(mapOf("CALL" to "تماس", "EMAIL" to "ایمیل", "MEETING" to "جلسه", "TASK" to "وظیفه", "NOTE" to "یادداشت")[type] ?: type, style = MaterialTheme.typography.labelSmall) },
                     )
                 }
             }
             OutlinedTextField(activitySubject, { activitySubject = it }, label = { Text("موضوع فعالیت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (leads.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    leads.take(4).forEach { lead ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    leads.forEach { lead ->
                         FilterChip(
                             selected = activityLeadId == lead.id,
                             onClick = { activityLeadId = lead.id },
@@ -226,7 +229,7 @@ fun CrmPanel(
             }) { Text("ثبت فعالیت") }
 
             if (activities.isNotEmpty()) {
-                activities.take(5).forEach { activity ->
+                activities.forEach { activity ->
                     Text(
                         "${activity.activityType} • ${activity.subject} (${activity.state})",
                         color = CrmMuted,
@@ -240,8 +243,8 @@ fun CrmPanel(
             if (greenhouses.isEmpty()) {
                 Text("برای ثبت برداشت، اول یک گلخانه بسازید.", color = CrmWarning, style = MaterialTheme.typography.bodySmall)
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    greenhouses.take(4).forEach { greenhouse ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    greenhouses.forEach { greenhouse ->
                         FilterChip(
                             selected = harvestGreenhouseId == greenhouse.id,
                             onClick = {
@@ -253,8 +256,8 @@ fun CrmPanel(
                     }
                 }
                 if (greenhouseCycles.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        greenhouseCycles.take(4).forEach { cycle ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        greenhouseCycles.forEach { cycle ->
                             FilterChip(
                                 selected = harvestCycleId == cycle.id,
                                 onClick = { harvestCycleId = cycle.id },
@@ -266,8 +269,8 @@ fun CrmPanel(
                     Text("این گلخانه دوره کشت فعال ندارد.", color = CrmWarning, style = MaterialTheme.typography.bodySmall)
                 }
                 if (products.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        products.take(4).forEach { product ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        products.forEach { product ->
                             FilterChip(
                                 selected = harvestProductId == product.id,
                                 onClick = { harvestProductId = product.id },

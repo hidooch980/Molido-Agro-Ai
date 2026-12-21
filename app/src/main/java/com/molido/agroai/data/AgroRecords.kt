@@ -116,5 +116,5 @@ interface FinanceDao {
     @Query("DELETE FROM financial_entries WHERE id = :id") suspend fun deleteById(id: String)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(item: FinancialEntryEntity)
     @Query("SELECT * FROM financial_entries ORDER BY occurredAtEpochMillis DESC LIMIT 300") fun observeAll(): Flow<List<FinancialEntryEntity>>
-    @Query("SELECT COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END), 0) FROM financial_entries") fun observeBalance(): Flow<Long>
+    @Query("SELECT COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amount WHEN type = 'EXPENSE' THEN -amount ELSE 0 END), 0) FROM financial_entries") fun observeBalance(): Flow<Long>
 }

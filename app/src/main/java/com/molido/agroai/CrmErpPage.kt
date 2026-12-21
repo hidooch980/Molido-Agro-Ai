@@ -53,15 +53,15 @@ fun CrmErpPage(
     var records by remember { mutableStateOf(emptyList<BusinessLocalRecord>()) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf("kg") }
+    var unit by remember { mutableStateOf("") }
     var customerId by remember { mutableStateOf("") }
     var productId by remember { mutableStateOf("") }
     var greenhouseId by remember { mutableStateOf("") }
     var cropCycleId by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var quantity by remember { mutableStateOf("1") }
-    var price by remember { mutableStateOf("0") }
+    var quantity by remember { mutableStateOf("") }
+    var price by remember { mutableStateOf("") }
     var showLegacyRecords by remember { mutableStateOf(false) }
 
     LaunchedEffect(accountId) {

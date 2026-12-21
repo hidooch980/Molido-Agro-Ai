@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -137,7 +139,7 @@ fun TeamInvitesCard(
                     color = AgroMuted,
                 )
             }
-            invites.take(8).forEach { inv ->
+            invites.forEach { inv ->
                 val statusColor = when (inv.status) {
                     "accepted" -> AgroPrimary
                     "pending" -> AgroWarning
@@ -211,7 +213,7 @@ fun TeamInvitesCard(
                                     Text(" اشتراک", style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (inv.status == "pending") {
-                                    TextButton(onClick = {
+                                    AgroConfirmDeleteButton(label = "لغو", itemName = inv.inviteCode, onConfirm = {
                                         scope.launch {
                                             val res = TeamInviteApi.revokeInvite(context, inv.inviteCode)
                                             res.onSuccess {
@@ -221,9 +223,7 @@ fun TeamInvitesCard(
                                                 statusMessage = err.message ?: "لغو دعوت ناموفق بود."
                                             }
                                         }
-                                    }) {
-                                        Text("لغو", color = AgroError, style = MaterialTheme.typography.labelSmall)
-                                    }
+                                    })
                                 }
                             }
                         }
@@ -253,7 +253,7 @@ fun TeamInvitesCard(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                     if (!isCloudAccount) {
                         Text(
                             text = "برای ساخت کد دعوت ابری، ابتدا از حساب محلی خارج شده و با حساب ابری وارد شوید.",

@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,10 +149,10 @@ private fun AgroApp() {
     val balance by db.financeDao().observeBalance().collectAsState(initial = 0L)
     val businessRecords by db.businessRecordDao().observeAll().collectAsState(initial = emptyList())
 
-    var tab by remember { mutableStateOf(Tab.HOME) }
-    var greenhouseSubTab by remember { mutableStateOf(GreenhouseSubTab.LIST) }
-    var cropSubTab by remember { mutableStateOf(CropSubTab.CYCLES) }
-    var financeSubTab by remember { mutableStateOf(FinanceSubTab.FINANCE) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var greenhouseSubTab by rememberSaveable { mutableStateOf(GreenhouseSubTab.LIST) }
+    var cropSubTab by rememberSaveable { mutableStateOf(CropSubTab.CYCLES) }
+    var financeSubTab by rememberSaveable { mutableStateOf(FinanceSubTab.FINANCE) }
     var quickCreateTarget by remember { mutableStateOf<String?>(null) }
 
     var accessToken by remember { mutableStateOf<String?>(null) }
@@ -189,11 +192,13 @@ private fun AgroApp() {
         return
     }
 
+    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+
     Scaffold(
         containerColor = AgroBackground,
         topBar = {
             Surface(color = AgroSurface, shadowElevation = 1.dp) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +222,7 @@ private fun AgroApp() {
                         }
                         Spacer(Modifier.width(8.dp))
                         AgroBadge(
-                            text = if (currentUser != null) "ابری متصل" else "آفلاین + ابری",
+                            text = if (remember(sessionTick) { SessionStore(context).isLocalProfile() }) "حالت محلی" else "ابری متصل",
                             containerColor = AgroPrimaryContainer,
                             contentColor = AgroOnPrimaryContainer,
                         )
@@ -235,7 +240,7 @@ private fun AgroApp() {
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = t.title, modifier = Modifier.size(22.dp)) },
+                        icon = { Icon(t.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
                         label = {
                             Text(
                                 text = t.title,
@@ -259,29 +264,42 @@ private fun AgroApp() {
             }
         },
     ) { padding ->
+        // Notice stays pinned above the scroll area: feedback for an action taken
+        // at the bottom of a long page must be visible without scrolling back up.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .imePadding(),
         ) {
             if (notice.isNotBlank()) {
                 Surface(
-                    color = AgroPrimaryContainer,
+                    color = if (notice.contains("خطا") || notice.contains("ناموفق") || notice.contains("نشد")) AgroErrorContainer else AgroPrimaryContainer,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = notice,
-                        color = AgroOnPrimaryContainer,
+                        color = if (notice.contains("خطا") || notice.contains("ناموفق") || notice.contains("نشد")) AgroError else AgroOnPrimaryContainer,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
                     )
+                    IconButton(onClick = { notice = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن پیام", tint = AgroMuted)
+                    }
+                    }
                 }
             }
 
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(remember(tab, greenhouseSubTab, cropSubTab, financeSubTab) { androidx.compose.foundation.ScrollState(0) })
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
             if (true) {
                 when (tab) {
                     Tab.HOME -> {
@@ -502,16 +520,17 @@ private fun AgroApp() {
                         when (financeSubTab) {
                             FinanceSubTab.FINANCE -> {
                                 FinancePage(
+                                    greenhouses = greenhouses,
                                     items = finance,
                                     balance = balance,
                                     autoOpenCreate = quickCreateTarget == "FINANCE",
                                     onAutoOpenConsumed = { if (quickCreateTarget == "FINANCE") quickCreateTarget = null },
-                                    onSave = { type, cat, amount, desc ->
+                                    onSave = { type, cat, amount, desc, greenhouseId ->
                                         scope.launch {
                                             try {
                                                 val id = UUID.randomUUID().toString()
-                                                val item = FinancialEntryEntity(id, null, type, cat, amount, description = desc)
-                                                val payload = JSONObject().put("id", id).put("type", type).put("category", cat).put("amount", amount).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).toString()
+                                                val item = FinancialEntryEntity(id, greenhouseId, type, cat, amount, description = desc)
+                                                val payload = JSONObject().put("id", id).put("greenhouseId", greenhouseId).put("type", type).put("category", cat).put("amount", amount).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).toString()
                                                 db.insertAndEnqueue(context, "financial_entry", id, payload) { db.financeDao().insert(item) }
                                                 notice = "سند مالی ثبت شد؛ تغییر در صف همگام‌سازی محلی قرار گرفت."
                                             } catch (_: Exception) {
@@ -534,6 +553,49 @@ private fun AgroApp() {
                                         scope.launch {
                                             db.deleteAndEnqueue(context, "financial_entry", id) { db.financeDao().deleteById(id) }
                                             notice = "سند مالی حذف شد."
+                                        }
+                                    },
+                                )
+                                SharedPurchasePanel(
+                                    greenhouses = greenhouses,
+                                    finance = finance,
+                                    onSaveSharedPurchase = { amount, desc ->
+                                        scope.launch {
+                                            try {
+                                                val id = UUID.randomUUID().toString()
+                                                val item = FinancialEntryEntity(id, null, com.molido.agroai.domain.GreenhouseSales.SHARED_POOL_TYPE, com.molido.agroai.domain.GreenhouseSales.SHARED_PURCHASE_CATEGORY_PREFIX, amount, description = desc)
+                                                val payload = JSONObject().put("id", id).put("greenhouseId", JSONObject.NULL).put("type", item.type).put("category", item.category).put("amount", amount).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).toString()
+                                                db.insertAndEnqueue(context, "financial_entry", id, payload) { db.financeDao().insert(item) }
+                                                notice = "خرید مشترک ثبت شد؛ حالا هزینه‌اش را خودکار تقسیم کنید."
+                                            } catch (_: Exception) {
+                                                notice = "ثبت خرید مشترک ناموفق بود."
+                                            }
+                                        }
+                                    },
+                                    onApplyAllocation = { purchase, allocations ->
+                                        scope.launch {
+                                            try {
+                                                allocations.forEach { allocation ->
+                                                    val entryId = com.molido.agroai.domain.GreenhouseSales.allocationEntryId(purchase.id, allocation.greenhouseId)
+                                                    val desc = com.molido.agroai.domain.GreenhouseSales.allocationDescription(purchase.id, allocation)
+                                                    val item = FinancialEntryEntity(entryId, allocation.greenhouseId, "EXPENSE", com.molido.agroai.domain.GreenhouseSales.ALLOCATION_CATEGORY, allocation.amountRials, description = desc)
+                                                    val payload = JSONObject().put("id", entryId).put("greenhouseId", allocation.greenhouseId).put("type", "EXPENSE").put("category", item.category).put("amount", allocation.amountRials).put("currency", item.currency).put("occurredAtEpochMillis", item.occurredAtEpochMillis).put("description", desc).put("allocationOf", purchase.id).put("allocationBasis", allocation.basis.name).toString()
+                                                    // Deterministic id: applying again never duplicates.
+                                                    runCatching { db.insertAndEnqueue(context, "financial_entry", entryId, payload) { db.financeDao().insert(item) } }
+                                                }
+                                                notice = "هزینه خرید مشترک خودکار بین گلخانه‌ها تقسیم شد."
+                                            } catch (_: Exception) {
+                                                notice = "تقسیم هزینه ناموفق بود."
+                                            }
+                                        }
+                                    },
+                                    onReverseAllocation = { purchase ->
+                                        scope.launch {
+                                            finance.filter { it.category == com.molido.agroai.domain.GreenhouseSales.ALLOCATION_CATEGORY && it.description.contains(purchase.id) }
+                                                .forEach { entry ->
+                                                    db.deleteAndEnqueue(context, "financial_entry", entry.id) { db.financeDao().deleteById(entry.id) }
+                                                }
+                                            notice = "تقسیم هزینه برگردانده شد؛ می‌توانید دوباره تقسیم کنید."
                                         }
                                     },
                                 )
@@ -599,6 +661,7 @@ private fun AgroApp() {
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -974,7 +1037,7 @@ private fun GitHubBackupPanel(db: AgroDatabase) {
             { token = it },
             label = { Text("توکن گیت‌هاب (Contents: Read & Write)") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -983,7 +1046,7 @@ private fun GitHubBackupPanel(db: AgroDatabase) {
             { passphrase = it },
             label = { Text("گذرواژه پشتیبان (حداقل ${PortableBackupCipher.MIN_PASSPHRASE} نویسه)") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -992,7 +1055,7 @@ private fun GitHubBackupPanel(db: AgroDatabase) {
             { repeated = it },
             label = { Text("تکرار گذرواژه پشتیبان") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1258,7 +1321,7 @@ private fun AuthPanel(
             { password = it },
             label = { Text("گذرواژه (حداقل ۱۲ نویسه)") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1370,8 +1433,8 @@ private fun AuthPanel(
             }
             AnimatedVisibility(visible = showChangePassword) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("گذرواژه فعلی") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(nextPassword, { nextPassword = it }, label = { Text("گذرواژه جدید (حداقل ۱۲ نویسه)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(currentPassword, { currentPassword = it }, label = { Text("گذرواژه فعلی") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(nextPassword, { nextPassword = it }, label = { Text("گذرواژه جدید (حداقل ۱۲ نویسه)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
                     OutlinedButton(enabled = !busy, onClick = {
                         when {
                             nextPassword.length !in 12..256 -> passwordStatus = "گذرواژه جدید باید بین ۱۲ و ۲۵۶ نویسه باشد."
@@ -1457,7 +1520,7 @@ private fun GreenhousePage(
     ) {
         AgroField("نام گلخانه", name) { name = it; formError = "" }
         AgroField("مساحت (مترمربع)", area) { area = it; formError = "" }
-        AgroField("موقعیت یا توضیحات", location) { location = it }
+        AgroField("موقعیت یا توضیحات", location, { location = it }, singleLine = false)
         OptionChipGroup(
             label = "نوع کشت گلخانه",
             options = GreenhouseCatalog.CULTIVATION_TYPES,
@@ -1574,7 +1637,7 @@ private fun GreenhousePage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -1676,7 +1739,7 @@ private fun CropPage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -1789,7 +1852,7 @@ private fun ActivityPage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -1884,7 +1947,7 @@ private fun StockPage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }
@@ -1892,11 +1955,12 @@ private fun StockPage(
 
 @Composable
 private fun FinancePage(
+    greenhouses: List<GreenhouseEntity>,
     items: List<FinancialEntryEntity>,
     balance: Long,
     autoOpenCreate: Boolean,
     onAutoOpenConsumed: () -> Unit,
-    onSave: (String, String, Long, String) -> Unit,
+    onSave: (String, String, Long, String, String?) -> Unit,
     onUpdate: (FinancialEntryEntity) -> Unit,
     onDelete: (String) -> Unit,
 ) {
@@ -1909,11 +1973,13 @@ private fun FinancePage(
     }
     var type by remember { mutableStateOf("EXPENSE") }
     var category by remember { mutableStateOf("نهاده و مصرفی") }
+    var selectedGreenhouseId by remember { mutableStateOf<String?>(null) }
+    var salesFilter by remember { mutableStateOf<String?>("ALL") }
     var amount by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
     val totalIncome = items.filter { it.type == "INCOME" }.sumOf { it.amount }
-    val totalExpense = items.filter { it.type != "INCOME" }.sumOf { it.amount }
+    val totalExpense = items.filter { it.type == "EXPENSE" }.sumOf { it.amount }
 
     AgroCard {
         Text("تراز خالص (ریال)", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
@@ -1936,6 +2002,35 @@ private fun FinancePage(
         }
     }
 
+    // فروش محصول هر گلخانه جداست؛ مجموع همه فقط خلاصه جداگانه است.
+    val saleTotals = com.molido.agroai.domain.GreenhouseSales.saleTotals(
+        items.filter { it.type == "INCOME" }.map { it.greenhouseId to it.amount },
+        greenhouses.map { it.id },
+    )
+    AgroCard {
+        Text("فروش محصول هر گلخانه (جدا)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AgroOnSurface)
+        if (greenhouses.isEmpty()) {
+            Text("برای ثبت فروش اول یک گلخانه بسازید.", style = MaterialTheme.typography.bodySmall, color = AgroWarning)
+        }
+        greenhouses.forEach { greenhouse ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(greenhouse.name, style = MaterialTheme.typography.bodySmall, color = AgroOnSurface)
+                Text("${formatRials(saleTotals.perGreenhouse[greenhouse.id] ?: 0L)} ریال", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AgroPrimary)
+            }
+        }
+        if (saleTotals.unassigned > 0L) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("بدون گلخانه (نیازمند تعیین گلخانه)", style = MaterialTheme.typography.bodySmall, color = AgroWarning)
+                Text("${formatRials(saleTotals.unassigned)} ریال", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AgroWarning)
+            }
+        }
+        HorizontalDivider(color = AgroOutline)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("مجموع فروش همه گلخانه‌ها (خلاصه)", style = MaterialTheme.typography.bodySmall, color = AgroMuted)
+            Text("${formatRials(saleTotals.assignedTotal)} ریال", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AgroMuted)
+        }
+    }
+
     AgroCollapsibleForm(
         addButtonLabel = "ثبت سند مالی جدید",
         formTitle = "ثبت درآمد یا هزینه",
@@ -1947,21 +2042,41 @@ private fun FinancePage(
             selectedIndex = if (type == "EXPENSE") 0 else 1,
             onSelect = { type = if (it == 0) "EXPENSE" else "INCOME" },
         )
+        AgroDropdownSelector(
+            label = if (type == "INCOME") "گلخانه فروش (اجباری)" else "گلخانه",
+            selectedText = greenhouses.firstOrNull { it.id == selectedGreenhouseId }?.name ?: "انتخاب نشده",
+            items = greenhouses.map { it.id to it.name },
+            onSelect = { selectedGreenhouseId = it },
+        )
+        if (type == "INCOME" && selectedGreenhouseId == null) {
+            Text("فروش محصول هر گلخانه جداست؛ گلخانه این فروش را انتخاب کنید.", style = MaterialTheme.typography.bodySmall, color = AgroWarning)
+        }
         AgroField("دسته‌بندی", category) { category = it }
         AgroField("مبلغ (ریال)", amount) { amount = it }
         AgroField("شرح سند", description) { description = it }
         Button(
             onClick = {
-                onSave(type, category, parseLocalizedRials(amount)!!, description)
+                onSave(type, category, parseLocalizedRials(amount)!!, description, selectedGreenhouseId)
                 amount = ""; description = ""; showForm = false
             },
-            enabled = parseLocalizedRials(amount)?.let { it > 0L } == true,
+            enabled = parseLocalizedRials(amount)?.let { it > 0L } == true &&
+                (type != "INCOME" || com.molido.agroai.domain.GreenhouseSales.isValidSale(selectedGreenhouseId, greenhouses.map { it.id })),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) { Text("ثبت سند مالی") }
     }
 
     AgroSectionHeader("اسناد مالی", count = items.size)
+    AgroDropdownSelector(
+        label = "فیلتر گلخانه",
+        selectedText = when (salesFilter) {
+            "ALL" -> "همه"
+            null -> "بدون گلخانه"
+            else -> greenhouses.firstOrNull { it.id == salesFilter }?.name ?: "همه"
+        },
+        items = listOf("ALL" to "همه") + greenhouses.map { it.id to it.name } + listOf("UNASSIGNED" to "بدون گلخانه"),
+        onSelect = { salesFilter = if (it == "UNASSIGNED") null else it },
+    )
     if (items.isEmpty()) {
         AgroEmptyState(
             icon = Icons.Rounded.AccountBalanceWallet,
@@ -1969,11 +2084,18 @@ private fun FinancePage(
             subtitle = "درآمدهای فروش و هزینه‌های گلخانه را برای محاسبه دقیق سود و زیان ثبت کنید.",
         )
     }
-    items.forEach { item ->
+    items.filter { item ->
+        when (salesFilter) {
+            "ALL" -> true
+            null -> item.greenhouseId == null
+            else -> item.greenhouseId == salesFilter
+        }
+    }.forEach { item ->
         var editing by remember(item.id) { mutableStateOf(false) }
         var editCategory by remember(item.id) { mutableStateOf(item.category) }
         var editAmount by remember(item.id) { mutableStateOf(item.amount.toString()) }
         var editDescription by remember(item.id) { mutableStateOf(item.description) }
+        var editGreenhouseId by remember(item.id) { mutableStateOf(item.greenhouseId) }
         val isIncome = item.type == "INCOME"
         AgroCard {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1990,9 +2112,20 @@ private fun FinancePage(
                 fontWeight = FontWeight.Bold,
                 color = if (isIncome) AgroPrimary else AgroError,
             )
+            Text(
+                text = "گلخانه: " + (greenhouses.firstOrNull { it.id == item.greenhouseId }?.name ?: "بدون گلخانه"),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (item.greenhouseId == null) AgroWarning else AgroMuted,
+            )
             if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodySmall, color = AgroMuted)
             AnimatedVisibility(visible = editing) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AgroDropdownSelector(
+                        label = "گلخانه",
+                        selectedText = greenhouses.firstOrNull { it.id == editGreenhouseId }?.name ?: "بدون گلخانه",
+                        items = greenhouses.map { it.id to it.name },
+                        onSelect = { editGreenhouseId = it },
+                    )
                     AgroField("دسته‌بندی", editCategory) { editCategory = it }
                     AgroField("مبلغ", editAmount) { editAmount = it }
                     AgroField("شرح", editDescription) { editDescription = it }
@@ -2001,7 +2134,7 @@ private fun FinancePage(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onUpdate(item.copy(category = editCategory.trim(), amount = parseLocalizedRials(editAmount)!!, description = editDescription))
+                            onUpdate(item.copy(greenhouseId = editGreenhouseId, category = editCategory.trim(), amount = parseLocalizedRials(editAmount)!!, description = editDescription))
                             editing = false
                         },
                     ) { Text("ذخیره ویرایش") }
@@ -2009,7 +2142,7 @@ private fun FinancePage(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { editing = !editing }) { Text(if (editing) "بستن" else "ویرایش") }
-                TextButton(onClick = { onDelete(item.id) }) { Text("حذف", color = AgroError) }
+                AgroConfirmDeleteButton(onConfirm = { onDelete(item.id) })
             }
         }
     }

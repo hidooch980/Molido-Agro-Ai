@@ -8,7 +8,6 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,15 +72,8 @@ object GreenhouseWeatherEngine {
 
     val DEFAULT_LOCATION = WeatherLocation("هیدوچ", 27.0017, 62.1181, "سیستان و بلوچستان")
 
-    val PRESET_LOCATIONS: List<WeatherLocation> = listOf(
-        DEFAULT_LOCATION,
-        WeatherLocation("جیرفت", 28.6781, 57.7406, "کرمان"),
-        WeatherLocation("کرج", 35.8400, 50.9391, "البرز"),
-        WeatherLocation("اصفهان", 32.6546, 51.6680, "اصفهان"),
-        WeatherLocation("شیراز", 29.5918, 52.5837, "فارس"),
-        WeatherLocation("مشهد", 36.2605, 59.6168, "خراسان رضوی"),
-        WeatherLocation("تهران", 35.6892, 51.3890, "تهران"),
-    )
+    /** Weather is fixed to Hidoch only (Elijah, 2026-12-21): no other cities, no picker. */
+    val LOCATION: WeatherLocation = DEFAULT_LOCATION
 
     fun isValidCoordinates(latitude: Double, longitude: Double): Boolean {
         if (latitude.isNaN() || longitude.isNaN() || latitude.isInfinite() || longitude.isInfinite()) {
@@ -271,32 +263,6 @@ object GreenhouseWeatherEngine {
         )
     }
 
-    fun parseGeocodingJson(jsonText: String): List<WeatherLocation> {
-        val root = JSONObject(jsonText)
-        val results = root.optJSONArray("results") ?: return emptyList()
-        val list = mutableListOf<WeatherLocation>()
-        for (i in 0 until results.length()) {
-            val item = results.optJSONObject(i) ?: continue
-            val name = item.optString("name", "").trim()
-            if (name.isEmpty()) continue
-            val lat = item.optDouble("latitude", Double.NaN)
-            val lon = item.optDouble("longitude", Double.NaN)
-            if (!isValidCoordinates(lat, lon)) continue
-            val admin1 = item.optString("admin1", "").trim()
-            val country = item.optString("country", "").trim()
-            val region = listOf(admin1, country)
-                .filter { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
-                .joinToString("، ")
-            list += WeatherLocation(
-                name = name,
-                latitude = lat,
-                longitude = lon,
-                region = region,
-            )
-        }
-        return list
-    }
-
     fun buildForecastUrl(location: WeatherLocation): String {
         val lat = String.format(Locale.US, "%.4f", location.latitude)
         val lon = String.format(Locale.US, "%.4f", location.longitude)
@@ -307,18 +273,22 @@ object GreenhouseWeatherEngine {
             "&timezone=auto&forecast_days=3"
     }
 
-    fun buildGeocodingUrl(query: String): String {
-        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-        return "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=6&language=fa&format=json"
-    }
-
     fun formatNumber(value: Double): String {
         val rounded = (value * 10.0).roundToInt() / 10.0
-        return if (abs(rounded - rounded.roundToInt()) < 0.05) {
+        val latin = if (abs(rounded - rounded.roundToInt()) < 0.05) {
             rounded.roundToInt().toString()
         } else {
             String.format(Locale.US, "%.1f", rounded)
         }
+        // Persian digits + decimal separator for the RTL UI.
+        return latin.map { c ->
+            when {
+                c.isDigit() -> "۰۱۲۳۴۵۶۷۸۹"[c - '0']
+                c == '.' -> '٫'
+                c == '-' -> '−'
+                else -> c
+            }
+        }.joinToString("")
     }
 
     fun dayLabelFa(index: Int, dateIso: String): String = when (index) {
@@ -349,32 +319,29 @@ object GreenhouseWeatherStore {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * Weather location is Hidoch only. Any previously saved non-Hidoch
+     * location is migrated to Hidoch and its weather cache invalidated.
+     */
     fun savedLocation(context: Context): WeatherLocation {
         val p = prefs(context)
         val name = p.getString(KEY_LOC_NAME, null)?.trim().orEmpty()
-        if (name.isEmpty()) return GreenhouseWeatherEngine.DEFAULT_LOCATION
-        val lat = p.getString(KEY_LOC_LAT, null)?.toDoubleOrNull() ?: return GreenhouseWeatherEngine.DEFAULT_LOCATION
-        val lon = p.getString(KEY_LOC_LON, null)?.toDoubleOrNull() ?: return GreenhouseWeatherEngine.DEFAULT_LOCATION
-        if (!GreenhouseWeatherEngine.isValidCoordinates(lat, lon)) return GreenhouseWeatherEngine.DEFAULT_LOCATION
-        val region = p.getString(KEY_LOC_REGION, "").orEmpty()
-        return WeatherLocation(name = name, latitude = lat, longitude = lon, region = region)
-    }
-
-    fun saveLocation(context: Context, location: WeatherLocation) {
-        val existing = savedLocation(context)
-        val changed = existing == null ||
-            abs(existing.latitude - location.latitude) > 0.0005 ||
-            abs(existing.longitude - location.longitude) > 0.0005 ||
-            existing.name != location.name
-        val editor = prefs(context).edit()
-            .putString(KEY_LOC_NAME, location.name.trim())
-            .putString(KEY_LOC_REGION, location.region.trim())
-            .putString(KEY_LOC_LAT, String.format(Locale.US, "%.5f", location.latitude))
-            .putString(KEY_LOC_LON, String.format(Locale.US, "%.5f", location.longitude))
-        if (changed) {
-            editor.remove(KEY_CACHED_JSON).remove(KEY_CACHED_AT)
+        val lat = p.getString(KEY_LOC_LAT, null)?.toDoubleOrNull()
+        val lon = p.getString(KEY_LOC_LON, null)?.toDoubleOrNull()
+        val d = GreenhouseWeatherEngine.DEFAULT_LOCATION
+        val isHidoch = name == d.name && lat != null && lon != null &&
+            abs(lat - d.latitude) <= 0.0005 && abs(lon - d.longitude) <= 0.0005
+        if (!isHidoch) {
+            p.edit()
+                .putString(KEY_LOC_NAME, d.name)
+                .putString(KEY_LOC_REGION, d.region)
+                .putString(KEY_LOC_LAT, String.format(Locale.US, "%.5f", d.latitude))
+                .putString(KEY_LOC_LON, String.format(Locale.US, "%.5f", d.longitude))
+                .remove(KEY_CACHED_JSON)
+                .remove(KEY_CACHED_AT)
+                .apply()
         }
-        editor.apply()
+        return d
     }
 
     fun cachedSnapshot(context: Context): WeatherSnapshot? {
@@ -394,20 +361,10 @@ object GreenhouseWeatherStore {
         return (nowMillis - snapshot.fetchedAtEpochMillis) >= CACHE_TTL_MS
     }
 
-    fun searchLocations(query: String): Result<List<WeatherLocation>> {
-        val clean = query.trim()
-        if (clean.length < 2) {
-            return Result.failure(IllegalArgumentException("حداقل ۲ حرف از نام شهر را وارد کنید."))
-        }
-        return try {
-            val body = httpGet(GreenhouseWeatherEngine.buildGeocodingUrl(clean))
-            Result.success(GreenhouseWeatherEngine.parseGeocodingJson(body))
-        } catch (e: Exception) {
-            Result.failure(RuntimeException(e.message ?: "جستجوی لوکیشن ناموفق بود."))
-        }
-    }
-
-    fun fetchAndCacheWeather(context: Context, location: WeatherLocation): Result<WeatherSnapshot> {
+    fun fetchAndCacheWeather(context: Context, @Suppress("UNUSED_PARAMETER") requestedLocation: WeatherLocation = GreenhouseWeatherEngine.DEFAULT_LOCATION): Result<WeatherSnapshot> {
+        // Hidoch only: ignore any other location a caller may pass.
+        val location = GreenhouseWeatherEngine.DEFAULT_LOCATION
+        savedLocation(context)
         return try {
             val body = httpGet(GreenhouseWeatherEngine.buildForecastUrl(location))
             val now = System.currentTimeMillis()

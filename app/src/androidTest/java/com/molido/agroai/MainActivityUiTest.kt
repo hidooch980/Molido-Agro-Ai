@@ -144,21 +144,14 @@ class MainActivityUiTest {
     }
 
     @Test
-    fun greenhouseWeatherCardDefaultsToHidoochAndLocationPickerWorks() {
+    fun greenhouseWeatherCardIsHidochOnlyWithoutLocationPicker() {
         waitForDashboardReady()
-        composeRule.onNodeWithText("آب‌وهوای محل گلخانه").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("آب‌وهوای هیدوچ").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("هیدوچ، سیستان و بلوچستان").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("تغییر لوکیشن").performScrollTo().performClick()
-        composeRule.onNodeWithText("انتخاب لوکیشن محل گلخانه").assertIsDisplayed()
-        composeRule.onNodeWithText("جیرفت، کرمان").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText("جیرفت، کرمان").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("گلخانه").performClick()
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText("آب‌وهوای محل گلخانه").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("جیرفت، کرمان").performScrollTo().assertIsDisplayed()
+        // Hidoch only: no location picker and no other cities anywhere.
+        org.junit.Assert.assertTrue(composeRule.onAllNodesWithText("تغییر لوکیشن").fetchSemanticsNodes().isEmpty())
+        org.junit.Assert.assertTrue(composeRule.onAllNodesWithText("انتخاب لوکیشن").fetchSemanticsNodes().isEmpty())
+        org.junit.Assert.assertTrue(composeRule.onAllNodesWithText("جیرفت، کرمان").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -190,7 +183,10 @@ class MainActivityUiTest {
             "ثبت مشتری نتیجه نداد؛ وضعیت صفحه:" + System.lineSeparator() + composeRule.onRoot().printToString(),
             noticeVisible(saved)
         )
-        composeRule.onNodeWithText(saved, substring = true).performScrollTo().assertIsDisplayed()
+        // Notice is pinned above the scroll area, so it must be visible
+        // immediately after saving without scrolling back to the top.
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(saved, substring = true).assertIsDisplayed()
     }
 
     @Test

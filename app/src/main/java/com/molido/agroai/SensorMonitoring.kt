@@ -75,16 +75,16 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
         Text("پایش دما و رطوبت گلخانه‌ها", style = MaterialTheme.typography.titleLarge)
-        Text("اطلاعات فقط از اندازه‌گیری‌های ثبت‌شده نمایش داده می‌شوند؛ نبود داده با عدد ساختگی جایگزین نمی‌شود.", color = Color.LightGray)
+        Text("اطلاعات فقط از اندازه‌گیری‌های ثبت‌شده نمایش داده می‌شوند؛ نبود داده با عدد ساختگی جایگزین نمی‌شود.", color = AgroMuted)
         Button(onClick = { refresh() }, enabled = !loading && greenhouses.isNotEmpty()) {
             Text(if (loading) "در حال دریافت..." else "به‌روزرسانی وضعیت و تاریخچه")
         }
-        Text(message, color = Color(0xFF1B6B4A))
+        Text(message, color = AgroPrimary)
         if (greenhouses.isEmpty()) Text("ابتدا گلخانه‌ها را در بخش گلخانه ثبت کنید.")
         greenhouses.forEach { greenhouse ->
             val status = statuses[greenhouse.id]
             val history = histories[greenhouse.id].orEmpty()
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFFFF))) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = AgroSurface)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(greenhouse.name, style = MaterialTheme.typography.titleMedium)
                     val stateLabel = when (status?.state) {
@@ -95,7 +95,7 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
                         "ERROR" -> "خطا در دریافت وضعیت"
                         else -> "وضعیت هنوز دریافت نشده"
                     }
-                    Text(stateLabel, color = if (status?.state == "ONLINE") Color(0xFF1B6B4A) else Color(0xFF8A5A00))
+                    Text(stateLabel, color = if (status?.state == "ONLINE") AgroPrimary else AgroWarning)
                     if (status?.temperature != null && status.humidity != null) {
                         Text("دما: ${status.temperature} °C")
                         Text("رطوبت نسبی: ${status.humidity} %")
@@ -108,19 +108,19 @@ fun SensorMonitoringPage(greenhouses: List<GreenhouseEntity>, token: String?) {
                             "HUMIDITY_TOO_LOW" -> "رطوبت کمتر از حد تنظیم‌شده"
                             "HUMIDITY_TOO_HIGH" -> "رطوبت بیشتر از حد تنظیم‌شده"
                             else -> alert
-                        }, color = Color(0xFFB3261E))
+                        }, color = AgroError)
                     }
-                    status?.error?.let { Text(it, color = Color(0xFFB3261E)) }
+                    status?.error?.let { Text(it, color = AgroError) }
                     if (history.isNotEmpty()) {
                         Text("تاریخچه ${history.size} اندازه‌گیری اخیر", style = MaterialTheme.typography.titleSmall)
-                        SensorHistoryChart("دما (°C)", history, { it.temperature }, Color(0xFFFFB74D))
-                        SensorHistoryChart("رطوبت نسبی (%)", history, { it.humidity }, Color(0xFF80CBC4))
+                        SensorHistoryChart("دما (°C)", history, { it.temperature }, AgroWarning)
+                        SensorHistoryChart("رطوبت نسبی (%)", history, { it.humidity }, AgroPrimary)
                         val first = history.first().measuredAt
                         val last = history.last().measuredAt
                         Text("بازه: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(first))} تا ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(last))}",
-                            color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            color = AgroMuted, style = MaterialTheme.typography.bodySmall)
                     } else if (status?.state == "NO_DATA") {
-                        Text("برای رسم نمودار هنوز اندازه‌گیری ثبت نشده است.", color = Color.LightGray)
+                        Text("برای رسم نمودار هنوز اندازه‌گیری ثبت نشده است.", color = AgroMuted)
                     }
                     ManualReadingForm(greenhouse, token, onUploaded = { refresh() })
                 }
@@ -153,7 +153,7 @@ private fun ManualReadingForm(
         Text("قرائت دستی دما و رطوبت", style = MaterialTheme.typography.titleSmall)
         Text(
             "این مقدار به‌عنوان اندازه‌گیری دستی (MANUAL) روی سرور ثبت می‌شود و پس از ثبت، نمودار همین گلخانه به‌روز می‌شود.",
-            color = Color.LightGray,
+            color = AgroMuted,
             style = MaterialTheme.typography.bodySmall
         )
         OutlinedTextField(
@@ -207,7 +207,7 @@ private fun ManualReadingForm(
                 modifier = Modifier.weight(1f)
             ) { Text("بستن") }
         }
-        if (status.isNotEmpty()) Text(status, color = Color(0xFF8A5A00), style = MaterialTheme.typography.bodySmall)
+        if (status.isNotEmpty()) Text(status, color = AgroWarning, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -215,17 +215,17 @@ private fun ManualReadingForm(
 private fun SensorHistoryChart(title: String, points: List<SensorHistoryPoint>, value: (SensorHistoryPoint) -> Double, lineColor: Color) {
     val values = points.map(value).filter { it.isFinite() }
     Text(title, style = MaterialTheme.typography.bodyMedium)
-    if (values.isEmpty()) { Text("داده معتبر برای نمودار وجود ندارد.", color = Color.LightGray); return }
+    if (values.isEmpty()) { Text("داده معتبر برای نمودار وجود ندارد.", color = AgroMuted); return }
     val minValue = values.minOrNull() ?: 0.0
     val maxValue = values.maxOrNull() ?: 1.0
     val range = (maxValue - minValue).takeIf { it > 0.000001 } ?: 1.0
-    Text("کمینه: ${"%.1f".format(minValue)} • بیشینه: ${"%.1f".format(maxValue)}", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+    Text("کمینه: ${"%.1f".format(minValue)} • بیشینه: ${"%.1f".format(maxValue)}", color = AgroMuted, style = MaterialTheme.typography.bodySmall)
     Canvas(Modifier.fillMaxWidth().height(112.dp)) {
         val left = 8.dp.toPx(); val right = size.width - 8.dp.toPx()
         val top = 8.dp.toPx(); val bottom = size.height - 8.dp.toPx()
         for (i in 0..2) {
             val y = top + (bottom - top) * i / 2f
-            drawLine(Color.White.copy(alpha = 0.16f), Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
+            drawLine(AgroOutline, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
         }
         val valid = points.filter { value(it).isFinite() }
         if (valid.size == 1) {
