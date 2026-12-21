@@ -8,6 +8,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,7 @@ private val LeadStageLabels = mapOf(
  * CRM leads/activities and the harvest posting, which is the one place where a field record
  * (harvest) must reach the server directly because it moves ERP stock in the same transaction.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrmPanel(
     context: Context,
